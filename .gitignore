@@ -1,0 +1,9 @@
+node_modules/
+build/
+.vite/
+.env
+.scaffold
+*.log
+*.tsbuildinfo
+BETTER_ZOTERO_PLAN.md
+.DS_Store

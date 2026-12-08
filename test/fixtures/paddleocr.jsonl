@@ -1,0 +1,2 @@
+{"result":{"layoutParsingResults":[{"markdown":{"text":"First line\nSecond line\n\n|Alpha|2|\n|---|---|\n|3|4|","images":{}}}]}}
+{"result":{"layoutParsingResults":[{"markdown":{"text":"Page two text\n\n![Figure](imgs/figure.png)","images":{"imgs/figure.png":"https://example.com/figure.png"}}}]}}

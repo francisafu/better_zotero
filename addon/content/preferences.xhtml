@@ -1,0 +1,197 @@
+<vbox id="betterzotero-preferences"
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml"
+  onload="Zotero.BetterZotero.hooks.onPrefsLoad(event)"
+  onunload="Zotero.BetterZotero.hooks.onPrefsUnload(event)">
+  <html:style>
+    #betterzotero-preferences .bz-field { width: 100%; box-sizing: border-box; }
+    #betterzotero-preferences .bz-row { margin: 0.35em 0; }
+    #betterzotero-preferences .bz-error { color: var(--color-red, #b00020); }
+    #betterzotero-preferences .bz-glossary-table,
+    #betterzotero-preferences .bz-stats-table { border-collapse: collapse; width: 100%; }
+    #betterzotero-preferences .bz-glossary-table th,
+    #betterzotero-preferences .bz-glossary-table td,
+    #betterzotero-preferences .bz-stats-table th,
+    #betterzotero-preferences .bz-stats-table td {
+      border: 1px solid var(--border-secondary, #bbb);
+      padding: 0.25em 0.4em;
+      text-align: left;
+      white-space: nowrap;
+    }
+    #betterzotero-preferences .bz-glossary-table input { width: 100%; box-sizing: border-box; }
+    #betterzotero-preferences .bz-stats-scroll { overflow: auto; max-height: 30em; }
+    #betterzotero-preferences .bz-stats-service { font-weight: bold; }
+  </html:style>
+
+  <groupbox aria-label="翻译服务">
+    <label><html:h2>翻译服务</html:h2></label>
+    <vbox class="bz-row">
+      <html:label for="bz-translate-endpoint">OpenAI 兼容 Base URL</html:label>
+      <html:input id="bz-translate-endpoint" class="bz-field" type="text"
+        data-pref="translate.endpoint" />
+    </vbox>
+    <vbox class="bz-row">
+      <html:label for="bz-translate-api-key">API Key</html:label>
+      <html:input id="bz-translate-api-key" class="bz-field" type="password"
+        autocomplete="off" data-pref="translate.apiKey" />
+    </vbox>
+    <vbox class="bz-row">
+      <html:label for="bz-translate-model">模型</html:label>
+      <html:input id="bz-translate-model" class="bz-field" type="text"
+        data-pref="translate.model" />
+    </vbox>
+    <html:label class="bz-row">
+      <html:input id="bz-translate-stream" type="checkbox"
+        data-pref="translate.stream" />
+      流式输出
+    </html:label>
+    <vbox class="bz-row">
+      <html:label for="bz-translate-prompt">学术翻译提示词</html:label>
+      <description>必须包含 ${sourceText}；可用 ${langFrom}、${langTo}。</description>
+      <html:textarea id="bz-translate-prompt" class="bz-field" rows="7"
+        data-pref="translate.prompt" data-error-id="bz-translate-prompt-error"></html:textarea>
+      <description id="bz-translate-prompt-error" class="bz-error"></description>
+    </vbox>
+  </groupbox>
+
+  <groupbox aria-label="选择翻译">
+    <label><html:h2>选择翻译</html:h2></label>
+    <hbox class="bz-row" align="center">
+      <html:label for="bz-lang-from">源语言</html:label>
+      <html:select id="bz-lang-from" data-pref="translate.langFrom">
+        <html:option value="auto">自动检测</html:option>
+        <html:option value="en">English</html:option>
+        <html:option value="zh-CN">简体中文</html:option>
+        <html:option value="zh-TW">繁体中文</html:option>
+        <html:option value="ja">日本語</html:option>
+        <html:option value="ko">한국어</html:option>
+        <html:option value="ru">Русский</html:option>
+        <html:option value="de">Deutsch</html:option>
+        <html:option value="fr">Français</html:option>
+        <html:option value="es">Español</html:option>
+        <html:option value="it">Italiano</html:option>
+        <html:option value="pt">Português</html:option>
+        <html:option value="ar">العربية</html:option>
+      </html:select>
+      <html:label for="bz-lang-to">目标语言</html:label>
+      <html:select id="bz-lang-to" data-pref="translate.langTo">
+        <html:option value="zh-CN">简体中文</html:option>
+        <html:option value="zh-TW">繁体中文</html:option>
+        <html:option value="en">English</html:option>
+        <html:option value="ja">日本語</html:option>
+        <html:option value="ko">한국어</html:option>
+        <html:option value="ru">Русский</html:option>
+        <html:option value="de">Deutsch</html:option>
+        <html:option value="fr">Français</html:option>
+        <html:option value="es">Español</html:option>
+        <html:option value="it">Italiano</html:option>
+        <html:option value="pt">Português</html:option>
+        <html:option value="ar">العربية</html:option>
+      </html:select>
+    </hbox>
+    <hbox class="bz-row" align="center">
+      <html:label for="bz-font-size">字号（em）</html:label>
+      <html:input id="bz-font-size" type="text" size="6" data-pref="translate.fontSize" />
+      <html:label for="bz-line-height">行高</html:label>
+      <html:input id="bz-line-height" type="text" size="6" data-pref="translate.lineHeight" />
+      <html:label for="bz-split-char">原文分隔符</html:label>
+      <html:input id="bz-split-char" type="text" size="8" data-pref="translate.splitChar" />
+    </hbox>
+    <html:label class="bz-row">
+      <html:input id="bz-auto-translate" type="checkbox"
+        data-pref="translate.autoTranslate" />
+      选中文字后自动翻译
+    </html:label>
+    <hbox class="bz-row" align="center">
+      <html:label for="bz-stash-modifier">跨页暂存修饰键（macOS 的 Alt 为 Option）</html:label>
+      <html:select id="bz-stash-modifier" data-pref="selection.stashModifier">
+        <html:option value="alt">Alt / Option</html:option>
+        <html:option value="ctrl">Ctrl</html:option>
+        <html:option value="shift">Shift</html:option>
+      </html:select>
+    </hbox>
+  </groupbox>
+
+  <groupbox aria-label="期刊标签">
+    <label><html:h2>期刊标签</html:h2></label>
+    <vbox class="bz-row">
+      <html:label for="bz-journal-api-key">easyScholar API Key</html:label>
+      <html:input id="bz-journal-api-key" class="bz-field" type="password"
+        autocomplete="off" data-pref="style.journal.apiKey" />
+    </vbox>
+    <vbox class="bz-row">
+      <html:label for="bz-journal-fields">显示字段及顺序（fields）</html:label>
+      <html:input id="bz-journal-fields" class="bz-field" type="text"
+        data-pref="style.journal.fields" />
+    </vbox>
+    <vbox class="bz-row">
+      <html:label for="bz-journal-map">标签映射（map）</html:label>
+      <description>每条规则使用 /正则/flags=替换值；非法规则不会覆盖已保存设置。</description>
+      <html:textarea id="bz-journal-map" class="bz-field" rows="6"
+        data-pref="style.journal.map" data-error-id="bz-journal-map-error"></html:textarea>
+      <description id="bz-journal-map-error" class="bz-error"></description>
+    </vbox>
+    <vbox class="bz-row">
+      <html:label for="bz-journal-sort">列排序键（sortBy）</html:label>
+      <html:input id="bz-journal-sort" class="bz-field" type="text"
+        data-pref="style.journal.sortBy" />
+    </vbox>
+    <hbox class="bz-row" align="center">
+      <html:button id="bz-journal-update" type="button">更新期刊标签</html:button>
+      <description id="bz-journal-update-status"></description>
+    </hbox>
+  </groupbox>
+
+  <groupbox aria-label="条目列/分类">
+    <label><html:h2>条目列/分类</html:h2></label>
+    <hbox class="bz-row" align="center">
+      <html:label for="bz-count-mode">分类条目数显示</html:label>
+      <html:select id="bz-count-mode" data-pref="style.collections.countMode">
+        <html:option value="0">仅直接条目数</html:option>
+        <html:option value="1">含子分类合计</html:option>
+        <html:option value="2">灰色直接数 + 合计</html:option>
+        <html:option value="3">灰色合计 + 直接数</html:option>
+      </html:select>
+    </hbox>
+  </groupbox>
+
+  <groupbox aria-label="术语库">
+    <label><html:h2>术语库</html:h2></label>
+    <html:label class="bz-row">
+      <html:input id="bz-glossary-enabled" type="checkbox"
+        data-pref="glossary.enabled" />
+      翻译时启用术语库
+    </html:label>
+    <html:table class="bz-glossary-table">
+      <html:thead>
+        <html:tr><html:th>原文</html:th><html:th>译文</html:th><html:th>操作</html:th></html:tr>
+      </html:thead>
+      <html:tbody id="bz-glossary-rows"></html:tbody>
+    </html:table>
+    <hbox class="bz-row" align="center">
+      <html:button id="bz-glossary-add" type="button" disabled="true">添加术语</html:button>
+      <description id="bz-glossary-count">当前条数：0</description>
+    </hbox>
+    <description id="bz-glossary-status"></description>
+  </groupbox>
+
+  <groupbox aria-label="OCR">
+    <label><html:h2>OCR</html:h2></label>
+    <vbox class="bz-row">
+      <html:label for="bz-ocr-token">PaddleOCR AI Studio Token</html:label>
+      <html:input id="bz-ocr-token" class="bz-field" type="password"
+        autocomplete="off" data-pref="ocr.token" />
+    </vbox>
+  </groupbox>
+
+  <groupbox aria-label="统计">
+    <label><html:h2>统计</html:h2></label>
+    <description>请求按服务、operation、endpoint、model、purpose 记录；AI 用量只采用 API 返回值，不估算费用。</description>
+    <description>重置会清空已完成累计值；重置前已经开始且仍在进行的请求会保留，并计入重置后的统计。</description>
+    <html:div id="bz-stats-table" class="bz-stats-scroll"></html:div>
+    <hbox class="bz-row" align="center">
+      <html:button id="bz-stats-reset" type="button">重置统计</html:button>
+      <description id="bz-stats-reset-status"></description>
+    </hbox>
+  </groupbox>
+</vbox>

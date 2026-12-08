@@ -1,0 +1,37 @@
+{
+  "name": "better_zotero",
+  "version": "0.1.12",
+  "description": "Make Zotero Great Again!",
+  "author": "FrancisFu",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/francisafu/better_zotero.git"
+  },
+  "main": "src/index.ts",
+  "type": "module",
+  "config": {
+    "addonName": "Better Zotero",
+    "addonID": "better_zotero@FrancisFu",
+    "addonRef": "betterzotero",
+    "addonInstance": "BetterZotero",
+    "prefsPrefix": "extensions.zotero.betterzotero"
+  },
+  "scripts": {
+    "build": "zotero-plugin build",
+    "start": "zotero-plugin serve",
+    "tsc": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zotero-plugin-toolkit": "^6.0.0",
+    "zotero-plugin-toolkit-v2": "npm:zotero-plugin-toolkit@^2.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "zotero-plugin-scaffold": "^0.9.4",
+    "zotero-types": "^4.1.3"
+  }
+}

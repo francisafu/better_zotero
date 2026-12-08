@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "better_zotero@FrancisFu": {
+      "updates": [
+        {
+          "version": "0.1.12",
+          "update_link": "https://github.com/francisafu/better_zotero/releases/download/v0.1.12/better-zotero.xpi",
+          "update_hash": "sha512:7631875ddb7e7722e2ae526b41b30f4c5b88552f7af6ef80565fb05fb4f53fe65b32cfca5a8996674560407cc658ecbf56661ce76ca08fab1e68840440c12de2",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
