@@ -4,7 +4,6 @@ import {
   langName,
   resolveLangFrom,
 } from "../src/translate/langs";
-import { mergeFragments } from "../src/translate/stash";
 
 describe("language helpers", () => {
   it.each([
@@ -26,22 +25,3 @@ describe("language helpers", () => {
   });
 });
 
-describe("mergeFragments", () => {
-  it("removes the longest overlap", () => {
-    expect(mergeFragments(["alpha beta", "beta gamma"])).toBe(
-      "alpha beta gamma",
-    );
-  });
-
-  it("does not insert spaces between Chinese sentences", () => {
-    expect(mergeFragments(["句子一，", "句子二。"])).toBe("句子一，句子二。");
-  });
-
-  it("removes duplicate and empty fragments", () => {
-    expect(mergeFragments(["same", "same", "  ", "same"])).toBe("same");
-  });
-
-  it("preserves input order and spaces adjacent ASCII words", () => {
-    expect(mergeFragments(["B", "A"])).toBe("B A");
-  });
-});

@@ -24,7 +24,6 @@ declare namespace _ZoteroTypes {
       "style.journal.map": string;
       "style.journal.sortBy": string;
       "style.collections.countMode": string;
-      "selection.stashModifier": string;
       "glossary.enabled": boolean;
       "ocr.token": string;
     };

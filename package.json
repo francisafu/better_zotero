@@ -1,6 +1,6 @@
 {
   "name": "better_zotero",
-  "version": "0.1.12",
+  "version": "0.3.5",
   "description": "Make Zotero Great Again!",
   "author": "FrancisFu",
   "license": "AGPL-3.0-only",
@@ -24,6 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "color-rna": "^1.0.1",
     "zotero-plugin-toolkit": "^6.0.0",
     "zotero-plugin-toolkit-v2": "npm:zotero-plugin-toolkit@^2.0.3"
   },

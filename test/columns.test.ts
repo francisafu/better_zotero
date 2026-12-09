@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { flushStats } from "../src/stats";
-import { autoTextColor, hexWithAlpha } from "../src/utils/color";
 import {
+  getTagColors,
   journalDataProvider,
   registerStyleColumns,
   renderJournalCell,
@@ -171,6 +171,33 @@ describe("custom item tree columns", () => {
     expect(httpRequest).toHaveBeenCalledTimes(1);
   });
 
+  it("matches the installed Style prefs: opaque pastel and auto text", () => {
+    expect(getTagColors("#ffe2dd")).toEqual({
+      backgroundColor: "rgba(255, 226, 221, 1)",
+      color: "#CC1F00",
+    });
+    expect(getTagColors("#e8deee")).toEqual({
+      backgroundColor: "rgba(232, 222, 238, 1)",
+      color: "#6F4587",
+    });
+    expect(getTagColors("#dbeddb")).toEqual({
+      backgroundColor: "rgba(219, 237, 219, 1)",
+      color: "#448844",
+    });
+    expect(getTagColors("#fadec9")).toEqual({
+      backgroundColor: "rgba(250, 222, 201, 1)",
+      color: "#BB5B11",
+    });
+    expect(getTagColors("#e9e8e7")).toEqual({
+      backgroundColor: "rgba(233, 232, 231, 1)",
+      color: "#6A6662",
+    });
+    expect(getTagColors("#86dad1")).toEqual({
+      backgroundColor: "rgba(134, 218, 209, 1)",
+      color: "#309C91",
+    });
+  });
+
   it("renders Style inline tags with fixed colors and fields-only display ordering", () => {
     const data = `${DEFAULT_SORT_BY}\n${JSON.stringify({
       sciif: "4.83",
@@ -186,11 +213,10 @@ describe("custom item tree columns", () => {
 
     expect(cell.style).toMatchObject({ display: "block", width: "100%" });
     expect(cell.childNodes).toHaveLength(2);
-    expect(cell.childNodes.map((tag) => tag.textContent)).toEqual(["Q1", "4.8"]);
+    expect(cell.childNodes.map((tag) => tag.textContent)).toEqual(["Q1", "4.83"]);
     const impactFactorColor = colorFor(resolveField("sciif", "4.83").rank);
     expect(cell.childNodes[1].style).toMatchObject({
-      backgroundColor: hexWithAlpha(impactFactorColor, 0.3),
-      color: autoTextColor(impactFactorColor),
+      ...getTagColors(impactFactorColor),
       padding: "0.05em 0.5em",
       borderRadius: "3px",
       margin: "0.2em",
@@ -203,7 +229,7 @@ describe("custom item tree columns", () => {
       { dataKey: "bzTags" },
       null,
     ) as unknown as FakeElement;
-    expect(reordered.childNodes.map((tag) => tag.textContent)).toEqual(["4.8", "Q1"]);
+    expect(reordered.childNodes.map((tag) => tag.textContent)).toEqual(["4.83", "Q1"]);
 
     preferences.set(prefix + "style.journal.fields", "sci");
     preferences.set(prefix + "style.journal.map", "/^SCI$/=, /^Q1$/=");

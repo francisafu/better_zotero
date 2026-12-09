@@ -65,7 +65,6 @@ function onShutdown(): void {
   void flushStats();
   ztoolkit.unregisterAll();
   addon.data.alive = false;
-  addon.data.stash.clear();
   addon.data.ocrCache.clear();
   // @ts-ignore Dynamic Zotero plugin namespace
   delete Zotero[config.addonInstance];

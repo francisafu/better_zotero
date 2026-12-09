@@ -9,7 +9,6 @@ Better Zotero 是一个面向 Zotero 10 的精简增强插件，保留自用所�
 - **PDF 划词翻译**
   - 使用一个 OpenAI 兼容的 Chat Completions 接口。
   - 支持流式输出、自动/手动翻译、复制原文、复制译文和重新翻译。
-  - 支持按 `Alt` / `Ctrl` / `Shift` 暂存跨页片段，编辑、删除、拖拽排序后合并翻译。
 - **术语库**
   - 原文/译文两列编辑。
   - 保存为带 `betterzotero-glossary` 标签的 Zotero 独立笔记，随 Zotero 同步。
@@ -57,6 +56,7 @@ Better Zotero 是一个面向 Zotero 10 的精简增强插件，保留自用所�
 - `fields` 控制显示字段及顺序。
 - `map` 只接受 `/正则/flags=替换值`；非法规则不会覆盖已保存设置。
 - `sortBy` 只影响点击“期刊标签”列头时的排序。
+- 所有真实接口请求按官方要求限速，每秒最多 2 次；缓存命中不消耗请求额度。
 
 ### 术语库
 
@@ -141,6 +141,7 @@ Better Zotero 建立在以下开源项目之上：
 - [Zotero](https://github.com/zotero/zotero) — AGPL-3.0。提供插件 API、Reader、ItemTree、PreferencePanes、MenuManager 和笔记同步能力。许可证见 [`COPYING`](https://github.com/zotero/zotero/blob/main/COPYING)。
 - [Ethereal Style for Zotero](https://github.com/MuiseDestiny/zotero-style) — AGPL-3.0。分类条目计数实现及其列渲染兼容思路参考并移植自该项目；项目许可证见 [`LICENSE`](https://github.com/MuiseDestiny/zotero-style/blob/ethereal/LICENSE)。
 - [Translate for Zotero](https://github.com/windingwind/zotero-pdf-translate) — AGPL-3.0。插件启动结构、阅读器划词弹窗和流式请求处理参考该项目；项目许可证见 [`LICENSE`](https://github.com/windingwind/zotero-pdf-translate/blob/main/LICENSE)。
+- [ColorRNA](https://github.com/nullice/ColorRNA) — MIT。期刊标签使用与 Ethereal Style 相同的颜色转换库和 HSL 计算。
 
 Zotero 是 Corporation for Digital Scholarship 的注册商标。本项目与 Zotero、Ethereal Style、Translate for Zotero 的开发方无隶属或背书关系。
 

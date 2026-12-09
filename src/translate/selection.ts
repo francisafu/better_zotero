@@ -1,33 +1,9 @@
 import { config } from "../../package.json";
-import type { StashFragment } from "../addon";
 import { getPref } from "../utils/prefs";
-import { mergeFragments } from "./stash";
-import {
-  runTranslation,
-  type RunTranslationOptions,
-  type RunTranslationResult,
-} from "./task";
-
-interface ModifierKeys {
-  altKey: boolean;
-  ctrlKey: boolean;
-  shiftKey: boolean;
-}
+import { runTranslation } from "./task";
 
 interface ReaderState {
-  doc: Document;
-  readerId: string;
-  modifierHeld: boolean;
-  pendingStash: boolean;
-  expanded: boolean;
-  translating: boolean;
-  result: string;
-  popupGeneration: number;
-  stashGeneration: number;
-  dragIndex: number | null;
-  dropIndex: number | null;
-  card: HTMLDivElement | null;
-  resultTextarea: HTMLTextAreaElement | null;
+  generation: number;
   cleanup: () => void;
 }
 
@@ -35,22 +11,50 @@ const readerStates = new WeakMap<Document, ReaderState>();
 const activeStates = new Set<ReaderState>();
 let registered = false;
 
-export function isStashModifierHeld(
-  event: ModifierKeys,
-  modifier: string,
-): boolean {
-  switch (modifier) {
-    case "ctrl":
-      return event.ctrlKey;
-    case "shift":
-      return event.shiftKey;
-    default:
-      return event.altKey;
-  }
+export function preferredPopupWidth(viewportWidth: number): number {
+  const available = Math.max(0, viewportWidth - 32);
+  return Math.min(680, available, Math.max(320, Math.round(available * 0.65)));
 }
 
-function configuredModifier(): string {
-  return getPref<string>("selection.stashModifier");
+function createPopup(
+  doc: Document,
+  title: string,
+  controls: HTMLDivElement,
+): HTMLDivElement {
+  const popup = doc.createElement("div");
+  popup.className = "bz-popup";
+  popup.style.boxSizing = "border-box";
+  popup.style.width = `${preferredPopupWidth(doc.documentElement.clientWidth || 800)}px`;
+  popup.style.padding = "12px";
+  popup.style.border = "1px solid var(--border-secondary, #d4d4d4)";
+  popup.style.borderRadius = "8px";
+  popup.style.background = "var(--material-sidepane, #fff)";
+  popup.style.color = "var(--fill-primary, #202124)";
+  popup.style.boxShadow =
+    "0 1px 2px rgba(0,0,0,.028), 0 3.4px 6.7px rgba(0,0,0,.042), 0 15px 30px rgba(0,0,0,.07)";
+  popup.style.fontFamily = "inherit";
+
+  const header = doc.createElement("div");
+  header.style.display = "flex";
+  header.style.flexWrap = "wrap";
+  header.style.rowGap = "6px";
+  header.style.alignItems = "center";
+  header.style.gap = "6px";
+  header.style.marginBottom = "8px";
+  header.style.fontSize = "12px";
+  header.style.fontWeight = "600";
+  header.style.letterSpacing = "0.02em";
+  const marker = doc.createElement("span");
+  marker.style.width = "6px";
+  marker.style.height = "6px";
+  marker.style.borderRadius = "50%";
+  marker.style.background = "var(--accent, #2ea44f)";
+  const label = doc.createElement("span");
+  label.textContent = title;
+  label.style.marginRight = "auto";
+  header.append(marker, label, controls);
+  popup.append(header);
+  return popup;
 }
 
 function resizeTextarea(textarea: HTMLTextAreaElement): void {
@@ -58,16 +62,21 @@ function resizeTextarea(textarea: HTMLTextAreaElement): void {
   textarea.style.height = `${textarea.scrollHeight}px`;
 }
 
-function configureTextarea(
-  textarea: HTMLTextAreaElement,
-  readOnly: boolean,
-): void {
-  textarea.readOnly = readOnly;
+function configureTextarea(textarea: HTMLTextAreaElement): void {
+  textarea.readOnly = true;
   textarea.rows = 1;
   textarea.style.boxSizing = "border-box";
   textarea.style.width = "100%";
-  textarea.style.overflowY = "hidden";
+  textarea.style.overflowY = "auto";
+  textarea.style.maxHeight = "min(360px, 55vh)";
+  textarea.style.minHeight = "3.2em";
   textarea.style.resize = "none";
+  textarea.style.padding = "10px";
+  textarea.style.border = "1px solid var(--border-secondary, #d4d4d4)";
+  textarea.style.borderRadius = "6px";
+  textarea.style.background = "var(--fill-quaternary, rgba(127,127,127,.08))";
+  textarea.style.color = "inherit";
+  textarea.style.fontFamily = "inherit";
   textarea.style.fontSize = `${getPref<string>("translate.fontSize")}em`;
   textarea.style.lineHeight = getPref<string>("translate.lineHeight");
 }
@@ -89,6 +98,14 @@ function createButton(
   button.type = "button";
   button.textContent = label;
   button.style.cursor = "pointer";
+  button.style.font = "inherit";
+  button.style.fontSize = "12px";
+  button.style.lineHeight = "1.4";
+  button.style.padding = "5px 10px";
+  button.style.borderRadius = "5px";
+  button.style.border = "1px solid var(--border-secondary, #d4d4d4)";
+  button.style.background = "var(--material-button, transparent)";
+  button.style.color = "inherit";
   button.addEventListener("click", onClick);
   return button;
 }
@@ -103,432 +120,50 @@ async function copyText(text: string, doc: Document): Promise<void> {
   await clipboard.writeText(text);
 }
 
-function fragmentsFor(readerId: string): StashFragment[] {
-  return addon.data.stash.get(readerId) ?? [];
-}
-
-export async function runStashTranslation(
-  readerId: string,
-  options: Pick<RunTranslationOptions, "onDelta" | "onRetry"> = {},
-): Promise<RunTranslationResult | null> {
-  const fragments = fragmentsFor(readerId);
-  if (!fragments.length) return null;
-  const merged = mergeFragments(fragments.map((fragment) => fragment.text));
-  if (!merged) return null;
-  return runTranslation(merged, fragments[0].itemId, {
-    purpose: "selection",
-    onDelta: options.onDelta,
-    onRetry: options.onRetry,
-  });
-}
-
-function invalidateStashTranslation(state: ReaderState): void {
-  state.stashGeneration += 1;
-  state.translating = false;
-}
-
-function updateCardResult(state: ReaderState, value: string): void {
-  state.result = value;
-  if (state.resultTextarea?.isConnected) {
-    setTextareaValue(state.resultTextarea, value);
-  } else {
-    renderStashCard(state);
-  }
-}
-
-async function translateStash(state: ReaderState): Promise<void> {
-  if (state.translating || !fragmentsFor(state.readerId).length) return;
-  const generation = ++state.stashGeneration;
-  state.translating = true;
-  state.result = "翻译中…";
-  addon.data.translate.lastTaskId = `${state.readerId}:stash:${generation}`;
-  renderStashCard(state);
-  let translated = "";
-
-  const result = await runStashTranslation(state.readerId, {
-    onDelta: (delta) => {
-      if (state.stashGeneration !== generation) return;
-      translated += delta;
-      updateCardResult(state, translated);
-    },
-    onRetry: () => {
-      if (state.stashGeneration !== generation) return;
-      translated = "";
-      updateCardResult(state, "重试中…");
-    },
-  });
-  if (state.stashGeneration !== generation) return;
-
-  state.translating = false;
-  if (!result) state.result = "";
-  else if (result.error) {
-    state.result = `翻译失败：${result.error}`;
-  } else {
-    state.result = result.text;
-    addon.data.stash.delete(state.readerId);
-    state.expanded = false;
-  }
-  renderStashCard(state);
-}
-
-function mutateStash(state: ReaderState): void {
-  invalidateStashTranslation(state);
-  state.result = "";
-  state.resultTextarea?.remove();
-  state.resultTextarea = null;
-  const translateButton = state.card?.querySelector<HTMLButtonElement>(
-    ".bz-stash-translate",
-  );
-  if (translateButton) translateButton.disabled = false;
-}
-
-function clearStash(state: ReaderState): void {
-  mutateStash(state);
-  addon.data.stash.delete(state.readerId);
-  state.expanded = false;
-  renderStashCard(state);
-}
-
-function createFragmentRow(
-  state: ReaderState,
-  fragment: StashFragment,
-  index: number,
-): HTMLDivElement {
-  const doc = state.doc;
-  const row = doc.createElement("div");
-  row.className = "bz-stash-fragment";
-  row.draggable = true;
-  row.style.display = "grid";
-  row.style.gridTemplateColumns = "auto auto 1fr auto";
-  row.style.gap = "6px";
-  row.style.alignItems = "start";
-  row.style.padding = "6px 0";
-  row.style.borderTop = "1px solid transparent";
-  row.style.borderBottom = "1px solid transparent";
-
-  const handle = doc.createElement("span");
-  handle.textContent = "≡";
-  handle.title = "拖拽排序";
-  handle.style.cursor = "grab";
-  handle.style.userSelect = "none";
-
-  const page = doc.createElement("span");
-  page.textContent = `第 ${fragment.page} 页`;
-  page.style.whiteSpace = "nowrap";
-  page.style.opacity = "0.7";
-
-  const textarea = doc.createElement("textarea");
-  configureTextarea(textarea, false);
-  setTextareaValue(textarea, fragment.text);
-  textarea.addEventListener("input", () => {
-    fragment.text = textarea.value;
-    mutateStash(state);
-  });
-
-  const remove = createButton(doc, "删除", () => {
-    const fragments = fragmentsFor(state.readerId);
-    fragments.splice(index, 1);
-    mutateStash(state);
-    renderStashCard(state);
-  });
-
-  row.append(handle, page, textarea, remove);
-  row.addEventListener("dragstart", (event) => {
-    state.dragIndex = index;
-    state.dropIndex = index;
-    event.dataTransfer?.setData("text/plain", String(index));
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-  });
-  row.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    const after = event.clientY >= row.getBoundingClientRect().top +
-      row.getBoundingClientRect().height / 2;
-    state.dropIndex = index + (after ? 1 : 0);
-    row.style.borderTopColor = after ? "transparent" : "var(--color-accent)";
-    row.style.borderBottomColor = after ? "var(--color-accent)" : "transparent";
-  });
-  row.addEventListener("drop", (event) => {
-    event.preventDefault();
-    const transferred = Number(event.dataTransfer?.getData("text/plain"));
-    const source = state.dragIndex ??
-      (Number.isInteger(transferred) ? transferred : -1);
-    const fragments = fragmentsFor(state.readerId);
-    if (source < 0 || source >= fragments.length) return;
-    let target = state.dropIndex ?? index;
-    const [moved] = fragments.splice(source, 1);
-    if (source < target) target -= 1;
-    target = Math.max(0, Math.min(target, fragments.length));
-    fragments.splice(target, 0, moved);
-    state.dragIndex = null;
-    state.dropIndex = null;
-    state.expanded = true;
-    mutateStash(state);
-    renderStashCard(state);
-  });
-  row.addEventListener("dragend", () => {
-    state.dragIndex = null;
-    state.dropIndex = null;
-    row.style.borderTopColor = "transparent";
-    row.style.borderBottomColor = "transparent";
-  });
-  return row;
-}
-
-function renderStashCard(state: ReaderState): void {
-  const card = state.card;
-  if (!card) return;
-  const fragments = fragmentsFor(state.readerId);
-  card.replaceChildren();
-  state.resultTextarea = null;
-  if (!fragments.length && !state.result && !state.translating) {
-    card.hidden = true;
-    return;
-  }
-  card.hidden = false;
-
-  if (state.expanded && fragments.length) {
-    const list = state.doc.createElement("div");
-    list.className = "bz-stash-list";
-    list.style.position = "absolute";
-    list.style.bottom = "100%";
-    list.style.left = "0";
-    list.style.width = "360px";
-    list.style.maxWidth = "calc(100vw - 24px)";
-    list.style.maxHeight = "40vh";
-    list.style.overflow = "auto";
-    list.style.padding = "0 8px";
-    list.style.boxSizing = "border-box";
-    list.style.background = "var(--fill-quaternary)";
-    list.style.border = "1px solid var(--border-secondary)";
-    list.style.color = "var(--fill-primary)";
-    fragments.forEach((fragment, index) => {
-      list.append(createFragmentRow(state, fragment, index));
-    });
-    card.append(list);
-  }
-
-  const header = state.doc.createElement("div");
-  header.style.display = "flex";
-  header.style.alignItems = "center";
-  header.style.gap = "6px";
-
-  const title = state.doc.createElement("span");
-  title.textContent = `跨页暂存 (${fragments.length})`;
-  title.style.flex = "1";
-  title.style.cursor = fragments.length ? "pointer" : "default";
-  title.style.userSelect = "none";
-  title.addEventListener("pointerdown", () => {
-    if (!fragments.length) return;
-    state.expanded = !state.expanded;
-    renderStashCard(state);
-  });
-
-  const translate = createButton(state.doc, "翻译全部", () => {
-    void translateStash(state);
-  });
-  translate.className = "bz-stash-translate";
-  translate.disabled = state.translating || !fragments.length;
-  translate.addEventListener("pointerdown", (event) => event.stopPropagation());
-  const clear = createButton(state.doc, "清空", () => clearStash(state));
-  clear.addEventListener("pointerdown", (event) => event.stopPropagation());
-  header.append(title, translate, clear);
-  card.append(header);
-
-  if (!state.expanded && fragments.length) {
-    const pending = state.doc.createElement("div");
-    pending.textContent = `有 ${fragments.length} 段未翻译`;
-    pending.style.marginTop = "4px";
-    pending.style.opacity = "0.75";
-    card.append(pending);
-  }
-
-  if (state.result || state.translating) {
-    const result = state.doc.createElement("textarea");
-    result.className = "bz-stash-result";
-    configureTextarea(result, true);
-    result.style.marginTop = "6px";
-    setTextareaValue(result, state.result);
-    state.resultTextarea = result;
-    card.append(result);
-  }
-}
-
-function ensureCard(state: ReaderState): void {
-  if (state.card || !state.doc.body) return;
-  const card = state.doc.createElement("div");
-  card.className = "bz-stash";
-  card.hidden = true;
-  card.style.position = "fixed";
-  card.style.left = "12px";
-  card.style.bottom = "12px";
-  card.style.maxWidth = "360px";
-  card.style.zIndex = "9999";
-  card.style.padding = "8px";
-  card.style.borderRadius = "6px";
-  card.style.background = "var(--fill-quaternary)";
-  card.style.border = "1px solid var(--border-secondary)";
-  card.style.color = "var(--fill-primary)";
-  state.doc.body.append(card);
-  state.card = card;
-}
-
 function cleanupReader(state: ReaderState): void {
   if (!activeStates.delete(state)) return;
-  state.popupGeneration += 1;
-  state.stashGeneration += 1;
+  state.generation += 1;
   state.cleanup();
-  state.card?.remove();
-  state.card = null;
-  state.resultTextarea = null;
-  addon.data.stash.delete(state.readerId);
-  readerStates.delete(state.doc);
-}
-
-function readerState(
-  doc: Document,
-  readerId: string,
-): ReaderState {
-  const existing = readerStates.get(doc);
-  if (existing) {
-    ensureCard(existing);
-    return existing;
-  }
-
-  const state = {} as ReaderState;
-  const onKeyDown = (event: KeyboardEvent) => {
-    state.modifierHeld = isStashModifierHeld(event, configuredModifier());
-    if (
-      event.key === "Enter" &&
-      state.modifierHeld &&
-      fragmentsFor(readerId).length
-    ) {
-      event.preventDefault();
-      void translateStash(state);
-    }
-  };
-  const onKeyUp = (event: KeyboardEvent) => {
-    if (isStashModifierHeld(event, configuredModifier())) return;
-    state.modifierHeld = false;
-  };
-  const onMouseDown = (event: MouseEvent) => {
-    state.pendingStash = false;
-    state.modifierHeld = isStashModifierHeld(event, configuredModifier());
-  };
-  const onMouseUp = (event: MouseEvent) => {
-    state.modifierHeld = isStashModifierHeld(event, configuredModifier());
-    if (state.modifierHeld) state.pendingStash = true;
-  };
-  const onBlur = () => {
-    state.modifierHeld = false;
-  };
-  const onUnload = () => cleanupReader(state);
-  const view = doc.defaultView;
-
-  state.doc = doc;
-  state.readerId = readerId;
-  state.modifierHeld = false;
-  state.pendingStash = false;
-  state.expanded = false;
-  state.translating = false;
-  state.result = "";
-  state.popupGeneration = 0;
-  state.stashGeneration = 0;
-  state.dragIndex = null;
-  state.dropIndex = null;
-  state.card = null;
-  state.resultTextarea = null;
-  state.cleanup = () => {
-    doc.removeEventListener("keydown", onKeyDown);
-    doc.removeEventListener("keyup", onKeyUp);
-    doc.removeEventListener("mousedown", onMouseDown);
-    doc.removeEventListener("mouseup", onMouseUp);
-    view?.removeEventListener("blur", onBlur);
-    view?.removeEventListener("unload", onUnload);
-  };
-
-  doc.addEventListener("keydown", onKeyDown);
-  doc.addEventListener("keyup", onKeyUp);
-  doc.addEventListener("mousedown", onMouseDown);
-  doc.addEventListener("mouseup", onMouseUp);
-  view?.addEventListener("blur", onBlur);
-  view?.addEventListener("unload", onUnload);
-  readerStates.set(doc, state);
-  activeStates.add(state);
-  ensureCard(state);
-  return state;
-}
-
-function stashPopup(
-  state: ReaderState,
-  raw: string,
-  page: number,
-  itemId: number,
-): HTMLDivElement {
-  const fragments = fragmentsFor(state.readerId);
-  fragments.push({ text: raw, page, itemId });
-  addon.data.stash.set(state.readerId, fragments);
-  mutateStash(state);
-  renderStashCard(state);
-
-  const popup = state.doc.createElement("div");
-  popup.className = "bz-popup";
-  popup.style.width = "min(420px, 100%)";
-  const textarea = state.doc.createElement("textarea");
-  configureTextarea(textarea, true);
-  setTextareaValue(
-    textarea,
-    `已暂存第 ${fragments.length} 段（第 ${page} 页）`,
-  );
-  const note = state.doc.createElement("div");
-  note.textContent = "已加入左下角暂存区";
-  note.style.marginTop = "4px";
-  popup.append(textarea, note);
-  return popup;
 }
 
 function translationPopup(
   state: ReaderState,
   raw: string,
   itemId: number | undefined,
+  doc: Document,
 ): HTMLDivElement {
-  const doc = state.doc;
-  const popup = doc.createElement("div");
-  popup.className = "bz-popup";
-  popup.style.width = "min(420px, 100%)";
-  const textarea = doc.createElement("textarea");
-  configureTextarea(textarea, true);
-  const autoTranslate = getPref<boolean>("translate.autoTranslate");
-  setTextareaValue(textarea, autoTranslate ? "翻译中…" : "");
-
   const controls = doc.createElement("div");
   controls.style.display = "flex";
+  controls.style.flexWrap = "wrap";
   controls.style.gap = "6px";
-  controls.style.marginTop = "6px";
+  controls.style.marginLeft = "auto";
+  const popup = createPopup(doc, "AI 翻译", controls);
+  const textarea = doc.createElement("textarea");
+  configureTextarea(textarea);
+  popup.append(textarea);
+  const autoTranslate = getPref<boolean>("translate.autoTranslate");
   let translated = "";
-  const generation = ++state.popupGeneration;
 
-  const startTranslation = async () => {
-    const requestGeneration = ++state.popupGeneration;
+  async function startTranslation(): Promise<void> {
+    const generation = ++state.generation;
     translated = "";
-    addon.data.translate.lastTaskId =
-      `${state.readerId}:popup:${requestGeneration}`;
+    addon.data.translate.lastTaskId = `selection:${generation}`;
     translateButton.textContent = "重新翻译";
     setTextareaValue(textarea, "翻译中…");
     const result = await runTranslation(raw, itemId, {
       purpose: "selection",
       onDelta: (delta) => {
-        if (state.popupGeneration !== requestGeneration) return;
+        if (state.generation !== generation) return;
         translated += delta;
         setTextareaValue(textarea, translated);
       },
       onRetry: () => {
-        if (state.popupGeneration !== requestGeneration) return;
+        if (state.generation !== generation) return;
         translated = "";
         setTextareaValue(textarea, "重试中…");
       },
     });
-    if (state.popupGeneration !== requestGeneration) return;
+    if (state.generation !== generation) return;
     if (result.error) {
       translated = "";
       setTextareaValue(textarea, `翻译失败：${result.error}`);
@@ -536,11 +171,17 @@ function translationPopup(
       translated = result.text;
       setTextareaValue(textarea, result.text);
     }
-  };
+  }
 
-  const translateButton = createButton(doc, autoTranslate ? "重新翻译" : "翻译", () => {
-    void startTranslation();
-  });
+  const translateButton = createButton(
+    doc,
+    autoTranslate ? "重新翻译" : "翻译",
+    () => void startTranslation(),
+  );
+  translateButton.style.background = "var(--accent, #2ea44f)";
+  translateButton.style.borderColor = "var(--accent, #2ea44f)";
+  translateButton.style.color = "var(--accent-contrast, #fff)";
+  translateButton.style.fontWeight = "600";
   const copyTranslation = createButton(doc, "复制译文", () => {
     void copyText(translated, doc);
   });
@@ -548,9 +189,8 @@ function translationPopup(
     void copyText(raw, doc);
   });
   controls.append(translateButton, copyTranslation, copyOriginal);
-  popup.append(textarea, controls);
   addon.data.translate.selectedText = raw;
-
+  setTextareaValue(textarea, autoTranslate ? "翻译中…" : "");
   if (autoTranslate) void startTranslation();
   return popup;
 }
@@ -560,19 +200,20 @@ export const handleTextSelectionPopup: _ZoteroTypes.Reader.EventHandler<
 > = (event) => {
   const raw = event.params.annotation.text;
   if (!raw) return;
-  const readerId = event.reader._instanceID;
-  const state = readerState(event.doc, readerId);
-  const stashRequested = state.pendingStash;
-  state.pendingStash = false;
-  const itemId = event.reader.itemID;
-  const page = (event.params.annotation.position.pageIndex ?? 0) + 1;
-
-  if (stashRequested) {
-    state.popupGeneration += 1;
-    event.append(stashPopup(state, raw, page, itemId ?? 0));
-    return;
+  const selectionPopup = event.doc.querySelector<HTMLElement>(".selection-popup");
+  if (selectionPopup) selectionPopup.style.maxWidth = "none";
+  const doc = event.doc;
+  let state = readerStates.get(doc);
+  if (!state) {
+    state = { generation: 0, cleanup: () => undefined };
+    const onUnload = () => cleanupReader(state!);
+    state.cleanup = () => doc.defaultView?.removeEventListener("unload", onUnload);
+    doc.defaultView?.addEventListener("unload", onUnload);
+    readerStates.set(doc, state);
+    activeStates.add(state);
   }
-  event.append(translationPopup(state, raw, itemId));
+  state.generation += 1;
+  event.append(translationPopup(state, raw, event.reader.itemID, doc));
 };
 
 export function registerSelection(): void {

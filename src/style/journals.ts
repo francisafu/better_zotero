@@ -1,4 +1,5 @@
 import { beginRequest, finishRequest, recordNotFound } from "../stats";
+import { createRateLimiter } from "../net/rate-limit";
 import { dataFile, ensureDir } from "../utils/paths";
 import { getPref } from "../utils/prefs";
 
@@ -11,8 +12,8 @@ export const RANK_COLORS = [
 ] as const;
 export const DEFAULT_COLOR = "#86dad1";
 export const DEFAULT_FIELDS =
-  "sciwarn, xrWarn, sciif, sciUp, sci, xr, eii, ssci, zhongguokejihexin";
-export const DEFAULT_MAP = String.raw`/^SCI$/=, /^SCIIF$/=, /^(\d+)\.(\d{1})\d*$/=$1.$2, /^EI检索$/=EI, /^SCIWARN$/=🚫, /^XRWARN$/=❌, /^SCI升级版$/=, /[\u4e00-\u9fa5]+(\d+)区/=$1区, /^中国科技核心期刊$/=科, /^xr$/=新`;
+  "sciif, sciUp, sci, sciwarn, xr, xrWarn, eii, zhongguokejihexin";
+export const DEFAULT_MAP = String.raw`/^SCI$/=, /^SCIIF$/=, /^EI检索$/=EI, /^SCIWARN$/=🚫, /^XRWARN$/=新🚫, /^SCI升级版$/=, /[一-龥]+(\d+)区/=$1区, /^中国科技核心期刊$/=科核, /^xr$/=新`;
 export const DEFAULT_SORT_BY = "sci, -sciif";
 
 const JOURNAL_TTL = 30 * 24 * 60 * 60 * 1000;
@@ -48,6 +49,7 @@ type JournalDiskCache = Record<string, JournalCacheEntry>;
 
 const memoryCache = new Map<string, JournalCacheEntry>();
 const pendingRefreshes = new Map<string, Promise<JournalRefreshResult>>();
+const waitForEasyScholar = createRateLimiter(500);
 let diskCachePromise: Promise<JournalDiskCache> | undefined;
 let saveQueue: Promise<void> = Promise.resolve();
 
@@ -165,6 +167,7 @@ async function fetchJournal(title: string): Promise<JournalRefreshResult> {
   if (!apiKey) return -1;
 
   const endpoint = `${PUBLICATION_RANK_URL}?secretKey=${encodeURIComponent(apiKey)}&publicationName=${encodeURIComponent(title)}`;
+  await waitForEasyScholar();
   const requestId = beginRequest({
     service: "easyscholar",
     operation: "publicationRank",
@@ -293,9 +296,9 @@ export function resolveField(field: string, value: string): ResolvedField {
     case "eii":
       return { key: "EI检索", value: "", rank: 2 };
     case "sciwarn":
-      return { key: "SCIWARN", value, rank: 1 };
+      return { key: "SCIWARN", value: "", rank: 1 };
     case "xrWarn":
-      return { key: "XRWARN", value, rank: 1 };
+      return { key: "XRWARN", value: "", rank: 1 };
     case "xr":
       return { key: "xr", value, rank: 1 };
     case "zhongguokejihexin":
@@ -303,6 +306,16 @@ export function resolveField(field: string, value: string): ResolvedField {
     default:
       return { key: field.toUpperCase(), value, rank: 0 };
   }
+}
+
+export function formatResolvedField(
+  field: string,
+  key: string,
+  value: string,
+): string {
+  return [key, value]
+    .filter((part) => part.length > 0)
+    .join(field === "xr" ? "" : " ");
 }
 
 export function parseMap(mapString: string): MapRule[] {

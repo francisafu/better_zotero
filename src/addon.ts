@@ -4,12 +4,6 @@ import { createZToolkit } from "./utils/ztoolkit";
 import type { Block } from "./ocr/blocks";
 import type { ZToolkit } from "./utils/ztoolkit";
 
-export interface StashFragment {
-  text: string;
-  page: number;
-  itemId: number;
-}
-
 export interface OcrCacheEntry {
   attachmentKey: string;
   blocks: Block[];
@@ -24,7 +18,6 @@ class Addon {
     env: "development" | "production";
     ztoolkit: ZToolkit;
     translate: { selectedText: string; lastTaskId: string };
-    stash: Map<string, StashFragment[]>;
     stats: unknown;
     glossary: unknown;
     ocrCache: Map<string, OcrCacheEntry>;
@@ -38,7 +31,6 @@ class Addon {
       env: __env__,
       ztoolkit: createZToolkit(),
       translate: { selectedText: "", lastTaskId: "" },
-      stash: new Map(),
       stats: null,
       glossary: null,
       ocrCache: new Map(),

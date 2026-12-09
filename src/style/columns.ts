@@ -1,4 +1,4 @@
-import { autoTextColor, hexWithAlpha } from "../utils/color";
+import ColorRNA from "color-rna";
 import { getPref } from "../utils/prefs";
 import {
   applyMap,
@@ -7,6 +7,7 @@ import {
   DEFAULT_FIELDS,
   DEFAULT_MAP,
   DEFAULT_SORT_BY,
+  formatResolvedField,
   getJournalData,
   parseMap,
   resolveField,
@@ -46,6 +47,20 @@ export function journalDataProvider(item: Zotero.Item): string {
   return `${buildSortKey(data, sortBy)}\n${JSON.stringify(data)}`;
 }
 
+export function getTagColors(color: string): {
+  backgroundColor: string;
+  color: string;
+} {
+  const colorValue = new ColorRNA(color);
+  const [red, green, blue] = colorValue.rgb();
+  const hsl = colorValue.HSL();
+  hsl[2] = 40;
+  return {
+    backgroundColor: `rgba(${red}, ${green}, ${blue}, 1)`,
+    color: colorValue.HSL(hsl).getHex(),
+  };
+}
+
 export function renderJournalCell(
   _index: number,
   data: string,
@@ -81,13 +96,12 @@ export function renderJournalCell(
       const resolved = resolveField(field, values[field]);
       const key = applyMap(resolved.key, rules);
       const value = applyMap(resolved.value, rules);
-      const text = [key, value].filter((part) => part.length > 0).join(" ");
+      const text = formatResolvedField(field, key, value);
       if (!text) continue;
       const color = colorFor(resolved.rank);
       const tag = document.createElement("span");
       tag.textContent = text;
-      tag.style.backgroundColor = hexWithAlpha(color, 0.3);
-      tag.style.color = autoTextColor(color);
+      Object.assign(tag.style, getTagColors(color));
       tag.style.padding = "0.05em 0.5em";
       tag.style.borderRadius = "3px";
       tag.style.margin = "0.2em";

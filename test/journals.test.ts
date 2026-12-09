@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoTextColor, hexToHsl } from "../src/utils/color";
 import type * as JournalsModule from "../src/style/journals";
 import type * as StatsModule from "../src/stats";
 import {
@@ -8,6 +7,7 @@ import {
   colorFor,
   DEFAULT_COLOR,
   DEFAULT_MAP,
+  formatResolvedField,
   parseMap,
   RANK_COLORS,
   resolveField,
@@ -25,9 +25,11 @@ const prefix = "extensions.zotero.betterzotero.";
 
 function mapField(field: ResolvedField): string {
   const rules = parseMap(DEFAULT_MAP);
-  return [applyMap(field.key, rules), applyMap(field.value, rules)]
-    .filter((part) => part.length > 0)
-    .join(" ");
+  return formatResolvedField(
+    field.key === "xr" ? "xr" : "",
+    applyMap(field.key, rules),
+    applyMap(field.value, rules),
+  );
 }
 
 function itemWithTitle(title: string): Zotero.Item {
@@ -41,7 +43,7 @@ describe("journal field formatting", () => {
   it("resolves and maps SCIIF, SCI升级版, and 中国科技核心期刊", () => {
     const impactFactor = resolveField("sciif", "4.83");
     expect(impactFactor).toEqual({ key: "SCIIF", value: "4.83", rank: 2 });
-    expect(mapField(impactFactor)).toBe("4.8");
+    expect(mapField(impactFactor)).toBe("4.83");
 
     const upgraded = resolveField("sciUp", "工程技术2区");
     expect(upgraded).toEqual({
@@ -53,7 +55,15 @@ describe("journal field formatting", () => {
 
     const core = resolveField("zhongguokejihexin", "中国科技核心期刊");
     expect(core).toEqual({ key: "中国科技核心期刊", value: "", rank: 1 });
-    expect(mapField(core)).toBe("科");
+    expect(mapField(core)).toBe("科核");
+  });
+
+  it("formats XR, warnings, EI, and core journals as requested", () => {
+    expect(mapField(resolveField("xr", "医学1区"))).toBe("新1区");
+    expect(mapField(resolveField("sciwarn", "医学"))).toBe("🚫");
+    expect(mapField(resolveField("xrWarn", "医学"))).toBe("新🚫");
+    expect(mapField(resolveField("eii", "EI"))).toBe("EI");
+    expect(mapField(resolveField("zhongguokejihexin", "中国科技核心期刊"))).toBe("科核");
   });
 
   it("resolves all remaining fixed ranks and unknown fields", () => {
@@ -85,19 +95,18 @@ describe("journal field formatting", () => {
     );
   });
 
-  it("uses the fixed palette and 35% text lightness", () => {
+  it("uses the fixed Style palette", () => {
     expect(colorFor(0)).toBe(DEFAULT_COLOR);
     expect(colorFor()).toBe(DEFAULT_COLOR);
     expect(colorFor(1)).toBe(RANK_COLORS[0]);
     expect(colorFor(5)).toBe(RANK_COLORS[4]);
     expect(colorFor(6)).toBe(RANK_COLORS[4]);
-    expect(hexToHsl(autoTextColor("#ffe2dd")).l).toBe(35);
   });
 });
 
 describe("journal map parser", () => {
-  it("parses all ten default rules", () => {
-    expect(parseMap(DEFAULT_MAP)).toHaveLength(10);
+  it("parses all nine default rules", () => {
+    expect(parseMap(DEFAULT_MAP)).toHaveLength(9);
     expect(parseMap("/^a{1,2}$/=b, /^c$/=d")).toHaveLength(2);
   });
 
