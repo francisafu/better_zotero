@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindPreferencePane, type PreferencePaneBinding } from "../src/prefs/pane";
 import {
-  buildStatsRows,
-  formatCacheHitRate,
-  formatCacheReport,
-  formatUsageReport,
-  renderStatsTable,
+  getStatsSummary,
+  renderStatsSummary,
 } from "../src/prefs/stats-view";
 import {
   beginRequest,
@@ -14,7 +11,6 @@ import {
   recordNotFound,
   recordUsage,
   resetStats,
-  type OperationStats,
   type RequestMetadata,
 } from "../src/stats";
 
@@ -112,6 +108,8 @@ class FakeElement extends FakeEventTarget {
 }
 
 class FakeDocument {
+  defaultView = { openDialog: vi.fn() };
+
   createElement(tagName: string): FakeElement {
     return new FakeElement(tagName, this);
   }
@@ -176,17 +174,12 @@ function makePanel(): FakeElement {
   append(root, "map-error");
   appendPref(root, "lang", "translate.langFrom", "", "select");
   appendPref(root, "count-mode", "style.collections.countMode", "", "select");
-  appendPref(root, "ocr-token", "ocr.token", "password");
-  appendPref(root, "glossary-enabled", "glossary.enabled", "checkbox");
+  append(root, "bz-glossary-settings", "button");
   append(root, "bz-stats-table");
   append(root, "bz-stats-reset", "button");
   append(root, "bz-stats-reset-status");
   append(root, "bz-journal-update", "button");
   append(root, "bz-journal-update-status");
-  append(root, "bz-glossary-rows", "tbody");
-  append(root, "bz-glossary-add", "button");
-  append(root, "bz-glossary-count");
-  append(root, "bz-glossary-status");
   return root;
 }
 
@@ -218,7 +211,7 @@ describe("statistics view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("summarizes AI usage as 2/3 and a 32.0% cache hit rate", () => {
+  it("summarizes AI input, output, and cache hit rate", () => {
     for (const usage of [
       { in: 120, out: 30, cached: 64 },
       { in: 80, out: 20, cached: 0 },
@@ -228,38 +221,18 @@ describe("statistics view", () => {
       recordUsage(id, usage);
       finishRequest(id, "success");
     }
-    const rows = buildStatsRows(getStats());
-    const summary = rows.find(
-      (row) => row.service === "ai" && row.operation === null,
-    );
-    expect(summary?.stats).toMatchObject({
-      requests: 3,
-      successes: 3,
-      inputTokens: 200,
-      outputTokens: 50,
-      cachedTokens: 64,
-      usageReported: 2,
-      cacheReported: 2,
-      cacheEligibleInputTokens: 200,
-    });
-    expect(formatUsageReport(summary!.stats)).toBe("2/3");
-    expect(formatCacheReport(summary!.stats)).toBe("2/3");
-    expect(formatCacheHitRate(summary!.stats)).toBe("32.0%");
 
-    const unreported: OperationStats = {
-      ...summary!.stats,
-      requests: 1,
-      usageReported: 0,
-      cacheReported: 0,
-      cachedTokens: 0,
-      cacheEligibleInputTokens: 0,
-    };
-    expect(formatUsageReport(unreported)).toBe("未报告");
-    expect(formatCacheReport(unreported)).toBe("未报告");
-    expect(formatCacheHitRate(unreported)).toBe("未报告");
+    expect(getStatsSummary(getStats())).toEqual({
+      aiInputTokens: 200,
+      aiOutputTokens: 50,
+      aiCacheHitRate: 32,
+      fullTextUploads: 0,
+      journalQueries: 0,
+    });
+    expect(getStatsSummary({ version: 1, operations: {} }).aiCacheHitRate).toBeNull();
   });
 
-  it("aggregates services and filters obsolete OCR authentication details", () => {
+  it("counts only DeepSeek document uploads and easyScholar queries", () => {
     const easy = beginRequest({
       service: "easyscholar",
       operation: "publicationRank",
@@ -267,59 +240,52 @@ describe("statistics view", () => {
     });
     recordNotFound(easy);
     finishRequest(easy, "success");
-    for (const operation of [
-      "submit",
-      "query",
-      "resultDownload",
-      "imageDownload",
-    ] as const) {
-      const id = beginRequest({
-        service: "paddleocr",
-        operation,
-        endpoint: `https://example.com/${operation}`,
-      });
-      finishRequest(id, "success");
-    }
+    const upload = beginRequest({
+      service: "deepseek",
+      operation: "documentUpload",
+      endpoint: "https://api.deepseek.com/files",
+    });
+    finishRequest(upload, "success");
     const stats = getStats();
     const ai = Object.values(stats.operations)[0];
     const legacyKey = JSON.stringify([
-      "paddleocr",
-      "token",
-      "https://aip.baidubce.com/oauth/2.0/token",
+      "deepseek",
+      "delete",
+      "https://api.deepseek.com/files/file-api-old",
       null,
       null,
     ]);
     stats.operations[legacyKey] = { ...ai, requests: 99 };
 
-    const rows = buildStatsRows(stats);
-    const easySummary = rows.find(
-      (row) => row.service === "easyscholar" && row.operation === null,
-    );
-    const paddleSummary = rows.find(
-      (row) => row.service === "paddleocr" && row.operation === null,
-    );
-    expect(easySummary?.stats).toMatchObject({ requests: 1, notFound: 1 });
-    expect(paddleSummary?.stats.requests).toBe(4);
-    expect(
-      rows
-        .filter((row) => row.service === "paddleocr" && row.operation !== null)
-        .map((row) => row.operation),
-    ).toEqual(["submit", "query", "resultDownload", "imageDownload"]);
-    expect(rows.some((row) => String(row.operation) === "token")).toBe(false);
+    expect(getStatsSummary(stats)).toMatchObject({
+      fullTextUploads: 1,
+      journalQueries: 1,
+    });
   });
 
-  it("renders endpoint, model, purpose, and request timestamps", () => {
+  it("renders only the five requested statistics", () => {
     const id = beginRequest(aiMeta);
+    recordUsage(id, { in: 195664, out: 2000, cached: 97832 });
     finishRequest(id, "success");
     const container = new FakeElement("div");
-    renderStatsTable(asHTMLElement(container), getStats());
-    expect(container.textContent).toContain(
-      "https://api.example.com/v1/chat/completions",
-    );
-    expect(container.textContent).toContain("test-model");
-    expect(container.textContent).toContain("selection");
-    expect(container.textContent).toContain("首次请求");
-    expect(container.textContent).toContain("最近请求");
+    renderStatsSummary(asHTMLElement(container), getStats());
+
+    for (const label of [
+      "AI 输入 Token",
+      "AI 输出 Token",
+      "AI 缓存命中率",
+      "全文翻译上传数",
+      "期刊信息查询数",
+    ]) {
+      expect(container.textContent).toContain(label);
+    }
+    expect(container.textContent).toContain("195,664");
+    expect(container.textContent).toContain("2,000");
+    expect(container.textContent).toContain("50.0%");
+    expect(container.textContent).not.toContain("endpoint");
+    expect(container.textContent).not.toContain("model");
+    expect(container.textContent).not.toContain("首次请求");
+    expect(container.textContent).not.toContain("最近请求");
     expect(container.textContent).not.toContain("secret");
   });
 });
@@ -327,9 +293,6 @@ describe("statistics view", () => {
 describe("preference pane", () => {
   let preferences: Map<string, string | boolean>;
   let binding: PreferencePaneBinding | undefined;
-  let saveGlossary: (
-    entries: Array<{ source: string; target: string }>,
-  ) => Promise<void>;
   let refreshJournals: (
     items: Zotero.Item[],
     force?: boolean,
@@ -344,11 +307,9 @@ describe("preference pane", () => {
       [prefix + "style.journal.map", "/^SCI$/="],
       [prefix + "translate.langFrom", "auto"],
       [prefix + "style.collections.countMode", "2"],
-      [prefix + "ocr.token", "initial-token"],
       [prefix + "glossary.enabled", false],
     ]);
     selectedItems = [];
-    saveGlossary = vi.fn(async () => undefined);
     refreshJournals = vi.fn(async () => ({ success: 1, notFound: 2, failure: 3 }));
     vi.stubGlobal("Zotero", {
       Prefs: {
@@ -359,8 +320,8 @@ describe("preference pane", () => {
       },
     });
     resetStats();
+    fakeDocument.defaultView.openDialog.mockClear();
   });
-
   afterEach(() => {
     binding?.cleanup();
     binding = undefined;
@@ -372,19 +333,16 @@ describe("preference pane", () => {
 
   function bind(
     root: FakeElement,
-    loaded: Array<{ source: string; target: string }> = [],
     useDefaultItems = false,
   ): PreferencePaneBinding {
     binding = bindPreferencePane(asElement(root), {
-      loadGlossary: async () => loaded,
-      saveGlossary,
       refreshJournals,
       ...(useDefaultItems ? {} : { getSelectedItems: () => selectedItems }),
     });
     return binding;
   }
 
-  it("loads and saves string, checkbox, select, and OCR token preferences", async () => {
+  it("loads and saves string, checkbox, and select preferences", async () => {
     const root = makePanel();
     bind(root);
     await binding!.ready;
@@ -392,7 +350,6 @@ describe("preference pane", () => {
     expect(byId(root, "stream").checked).toBe(true);
     expect(byId(root, "lang").value).toBe("auto");
     expect(byId(root, "count-mode").value).toBe("2");
-    expect(byId(root, "ocr-token").value).toBe("initial-token");
 
     byId(root, "endpoint").value = "https://new.example.com/v1";
     byId(root, "endpoint").fire("change");
@@ -402,8 +359,6 @@ describe("preference pane", () => {
     byId(root, "lang").fire("change");
     byId(root, "count-mode").value = "3";
     byId(root, "count-mode").fire("change");
-    byId(root, "ocr-token").value = "new-token";
-    byId(root, "ocr-token").fire("change");
 
     expect(preferences.get(prefix + "translate.endpoint")).toBe(
       "https://new.example.com/v1",
@@ -411,15 +366,6 @@ describe("preference pane", () => {
     expect(preferences.get(prefix + "translate.stream")).toBe(false);
     expect(preferences.get(prefix + "translate.langFrom")).toBe("en");
     expect(preferences.get(prefix + "style.collections.countMode")).toBe("3");
-    expect(preferences.get(prefix + "ocr.token")).toBe("new-token");
-    expect(vi.mocked(Zotero.Prefs.set)).not.toHaveBeenCalledWith(
-      prefix + "ocr.apiKey",
-      expect.anything(),
-    );
-    expect(vi.mocked(Zotero.Prefs.set)).not.toHaveBeenCalledWith(
-      prefix + "ocr.secretKey",
-      expect.anything(),
-    );
   });
 
   it("keeps old prompt and map preferences when validation fails", async () => {
@@ -447,42 +393,24 @@ describe("preference pane", () => {
     expect(byId(root, "prompt-error").textContent).toContain("${sourceText}");
   });
 
-  it("debounces glossary edits and saves additions and deletions", async () => {
-    vi.useFakeTimers();
+  it("opens the standalone glossary dialog without loading terms in the preferences page", async () => {
     const root = makePanel();
-    bind(root, [{ source: "LLM", target: "大语言模型" }]);
+    bind(root);
     await binding!.ready;
-    expect(byId(root, "bz-glossary-count").textContent).toBe("当前条数：1");
 
-    byId(root, "bz-glossary-add").fire("click");
-    expect(byId(root, "bz-glossary-count").textContent).toBe("当前条数：2");
-    const secondRow = byId(root, "bz-glossary-rows").children[1];
-    const source = secondRow.children[0].children[0];
-    const target = secondRow.children[1].children[0];
-    source.value = "OCR";
-    source.fire("input");
-    target.value = "文字识别";
-    target.fire("input");
-    await vi.advanceTimersByTimeAsync(499);
-    expect(saveGlossary).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(saveGlossary).toHaveBeenCalledTimes(1);
-    expect(saveGlossary).toHaveBeenLastCalledWith([
-      { source: "LLM", target: "大语言模型" },
-      { source: "OCR", target: "文字识别" },
-    ]);
+    byId(root, "bz-glossary-settings").fire("click");
 
-    const firstRow = byId(root, "bz-glossary-rows").children[0];
-    firstRow.children[2].children[0].fire("click");
-    expect(byId(root, "bz-glossary-count").textContent).toBe("当前条数：1");
-    await vi.advanceTimersByTimeAsync(500);
-    expect(saveGlossary).toHaveBeenCalledTimes(2);
-    expect(saveGlossary).toHaveBeenLastCalledWith([
-      { source: "OCR", target: "文字识别" },
-    ]);
-    expect(byId(root, "bz-glossary-status").textContent).toContain(
-      "已保存到 Zotero 笔记",
+    expect(fakeDocument.defaultView.openDialog).toHaveBeenCalledWith(
+      "chrome://betterzotero/content/glossary.xhtml",
+      "betterzotero-glossary",
+      "chrome,dialog,centerscreen,resizable=yes,width=780,height=580",
+      {
+        onLoad: expect.any(Function),
+        onUnload: expect.any(Function),
+      },
     );
+    expect(root.querySelector("#bz-glossary-rows")).toBeNull();
+    expect(root.querySelector("#glossary-enabled")).toBeNull();
   });
 
   it("refreshes every item in the current list and reports all counts", async () => {
@@ -492,7 +420,7 @@ describe("preference pane", () => {
       getSortedItems: () => selectedItems,
       getSelectedItems: vi.fn(() => []),
     })) as unknown as typeof Zotero.getActiveZoteroPane;
-    bind(root, [], true);
+    bind(root, true);
     await binding!.ready;
     byId(root, "bz-journal-update").fire("click");
     await Promise.resolve();
@@ -509,12 +437,14 @@ describe("preference pane", () => {
     await binding!.ready;
     const initial = byId(root, "bz-stats-table").textContent;
     const first = beginRequest(aiMeta);
+    recordUsage(first, { in: 1, out: 1, cached: null });
     finishRequest(first, "success");
     expect(byId(root, "bz-stats-table").textContent).not.toBe(initial);
 
     binding!.cleanup();
     const afterCleanup = byId(root, "bz-stats-table").textContent;
     const second = beginRequest(aiMeta);
+    recordUsage(second, { in: 1, out: 1, cached: null });
     finishRequest(second, "success");
     expect(byId(root, "bz-stats-table").textContent).toBe(afterCleanup);
   });

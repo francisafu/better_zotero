@@ -1,20 +1,38 @@
-import type { Block } from "./blocks";
-
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
   });
+}
+
+// Input is already HTML-escaped. Only generate a small fixed set of inline tags.
+export function formatInlineHtml(text: string): string {
+  return text
+    .replace(/\$\s*\^\s*\{\s*([^{}$]+?)\s*\}\s*\$/g, "<sup>$1</sup>")
+    .replace(/\$\s*_\s*\{\s*([^{}$]+?)\s*\}\s*\$/g, "<sub>$1</sub>")
+    .replace(/\$([^$\r\n]+)\$/g, "$1")
+    .replace(/\\(?:pm)\b/g, "±")
+    .replace(/\\(?:times)\b/g, "×")
+    .replace(/\\(?:leq|le)\b/g, "≤")
+    .replace(/\\(?:geq|ge)\b/g, "≥")
+    .replace(/\\(?:alpha)\b/g, "α")
+    .replace(/\\(?:beta)\b/g, "β")
+    .replace(/\\(?:gamma)\b/g, "γ")
+    .replace(/\\(?:mu)\b/g, "μ")
+    .replace(/\\(?:left|right)\b/g, "")
+    .replace(/\\(?:mathrm|mathbf|mathit|text)\{([^{}]*)\}/g, "$1")
+    .replace(/\^\s*\{\s*([^{}]+?)\s*\}/g, "<sup>$1</sup>")
+    .replace(/_\s*\{\s*([^{}]+?)\s*\}/g, "<sub>$1</sub>");
+}
+
+export function inlineMarkup(text: string): string {
+  return formatInlineHtml(escapeHtml(text));
 }
 
 function tableCells(line: string): string[] {
@@ -43,7 +61,7 @@ export function markdownTableToHtml(markdown: string): string {
       continue;
     }
     if (!line.includes("|")) {
-      output.push(`<p>${escapeHtml(line)}</p>`);
+      output.push(`<p>${inlineMarkup(line)}</p>`);
       index += 1;
       continue;
     }
@@ -61,12 +79,12 @@ export function markdownTableToHtml(markdown: string): string {
 
     output.push(
       "<table><thead><tr>" +
-        header.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("") +
+        header.map((cell) => `<th>${inlineMarkup(cell)}</th>`).join("") +
         "</tr></thead><tbody>" +
         rows
           .map(
             (row) =>
-              "<tr>" + row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("") + "</tr>",
+              "<tr>" + row.map((cell) => `<td>${inlineMarkup(cell)}</td>`).join("") + "</tr>",
           )
           .join("") +
         "</tbody></table>",
@@ -76,49 +94,43 @@ export function markdownTableToHtml(markdown: string): string {
   return output.join("");
 }
 
-export function buildBodyHtml(blocks: Block[]): string {
-  const pages = new Map<number, Block[]>();
-  for (const block of blocks) {
-    const page = pages.get(block.page);
-    if (page) page.push(block);
-    else pages.set(block.page, [block]);
-  }
-
-  let html = "";
-  for (const [pageNumber, pageBlocks] of pages) {
-    html += `<section class="page" data-page="${pageNumber}"><h2>第 ${pageNumber} 页</h2>`;
-    for (const block of pageBlocks) {
-      if (block.kind === "text") {
-        html += `<p>${escapeHtml(block.text ?? "").replace(/\n/g, "<br>")}</p>`;
-      } else if (block.kind === "table") {
-        html += markdownTableToHtml(block.md ?? "");
-      } else if (block.dataUrl) {
-        html += `<img src="${escapeHtml(block.dataUrl)}" alt="">`;
-      } else {
-        html += '<p class="err">[图片加载失败]</p>';
-      }
-    }
-    html += "</section>";
-  }
-  return html;
-}
-
-export function buildDocumentHtml(blocks: Block[], title: string): string {
+export function wrapDocumentHtml(bodyHtml: string, title: string): string {
   return (
     "<!doctype html><html><head><meta charset=\"utf-8\"><title>" +
     escapeHtml(title) +
     "</title><style>" +
-    'body{max-width:820px;margin:0 auto;padding:24px;font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif;line-height:1.7;font-size:16px}' +
-    "h1{font-size:1.4em}" +
-    "section.page{border-bottom:1px dashed #bbb;padding:20px 0}" +
-    "p{margin:0 0 .6em}" +
-    "table{border-collapse:collapse;width:100%;margin:.6em 0}" +
+    'body{max-width:820px;margin:0 auto;padding:24px;background:#fff;color:#1f2328;font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif;line-height:1.7;font-size:16px}' +
+    "h1{font-size:1.4em}h2,h3,h4{line-height:1.4;margin:1.4em 0 .6em}" +
+    "p{margin:0 0 .75em}" +
+    "table{border-collapse:collapse;width:100%;margin:.8em 0}" +
     "td,th{border:1px solid #bbb;padding:4px 6px}" +
-    "img{max-width:100%}" +
+    "img{max-width:100%}figure{margin:1em 0;text-align:center}" +
+    "figcaption{text-align:left;font-size:.92em;color:#4b5563}" +
+    "sup,sub{font-size:.75em;line-height:0}" +
     "</style></head><body><h1>" +
     escapeHtml(title) +
     "</h1>" +
-    buildBodyHtml(blocks) +
+    bodyHtml +
     "</body></html>"
   );
+}
+
+export function extractBodyHtml(documentHtml: string): string {
+  return /<body[^>]*>([\s\S]*)<\/body>/i.exec(documentHtml)?.[1] ?? documentHtml;
+}
+
+export function retitleDocumentHtml(documentHtml: string, title: string): string {
+  let html = documentHtml.replace(
+    /<title>[\s\S]*?<\/title>/i,
+    `<title>${escapeHtml(title)}</title>`,
+  );
+  const bodyMatch = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html);
+  if (bodyMatch) {
+    const body = bodyMatch[1].replace(
+      /<h1[^>]*>[\s\S]*?<\/h1>/i,
+      `<h1>${escapeHtml(title)}</h1>`,
+    );
+    html = html.replace(bodyMatch[1], body);
+  }
+  return html;
 }

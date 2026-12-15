@@ -26,7 +26,12 @@ class FakeEventTarget {
   }
 
   fire(type: string, init: Record<string, unknown> = {}): void {
-    const event = { type, preventDefault: vi.fn(), ...init };
+    const event = {
+      type,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      ...init,
+    };
     for (const listener of [...(this.listeners.get(type) ?? [])]) {
       listener(event);
     }
@@ -45,6 +50,7 @@ class FakeElement extends FakeEventTarget {
   rect = { left: 0, width: 500 };
   style: Record<string, string> & {
     setProperty: (key: string, value: string) => void;
+    getPropertyValue: (key: string) => string;
     removeProperty: (key: string) => void;
   };
   classList: {
@@ -64,6 +70,9 @@ class FakeElement extends FakeEventTarget {
     this.style = {
       setProperty(key, value) {
         this[key] = value;
+      },
+      getPropertyValue(key) {
+        return this[key] ?? "";
       },
       removeProperty(key) {
         delete this[key];
@@ -267,23 +276,29 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.assign(reader, { _internalReader: undefined });
   unregisterOcrToolbar();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-describe("OCR toolbar", () => {
-  it("adds one text OCR button and hides it for non-PDF attachments", () => {
+describe("full-text toolbar", () => {
+  it("adds one translation icon and hides it for non-PDF attachments", () => {
     handleOcrToolbar(toolbarEvent());
-    const button = fakeDoc.querySelector(".bz-ocr-button");
+    const button = fakeDoc.querySelector(".bz-fulltext-button");
 
-    expect(button?.textContent).toBe("OCR");
-    expect(button?.title).toBe("OCR 全文翻译");
+    expect(button?.title).toBe("全文翻译");
+    expect(button?.innerHTML).toContain("<svg");
+    expect(button?.innerHTML).toContain('width="22" height="22"');
+    expect(button?.innerHTML).toContain('stroke-width="1.8"');
+    expect(button?.innerHTML).not.toContain("<text");
     expect(button?.hidden).toBe(false);
 
     contentType = "text/plain";
     handleOcrToolbar(toolbarEvent());
-    expect(fakeDoc.querySelectorAll(".bz-ocr-button")).toHaveLength(1);
+    expect(fakeDoc.querySelectorAll(".bz-fulltext-button")).toHaveLength(1);
+    expect(fakeDoc.querySelectorAll(".bz-ocr-button")).toHaveLength(0);
+    expect(fakeDoc.querySelectorAll(".bz-deepseek-button")).toHaveLength(0);
     expect(button?.hidden).toBe(true);
   });
 
@@ -300,12 +315,11 @@ describe("OCR toolbar", () => {
   });
 });
 
-describe("OCR split view", () => {
+describe("full-text split view", () => {
   it("inserts an independently scrolling pane and restores the PDF on close", () => {
     const pane = openOcrPane(reader, doc, {
       title: "全文翻译 — paper.pdf",
       onRerun: vi.fn(),
-      onRetry: vi.fn(),
     });
 
     expect(pane).not.toBeNull();
@@ -315,20 +329,76 @@ describe("OCR split view", () => {
       "bz-ocr-pane",
     ]);
     expect(fakeDoc.body.classList.contains("bz-ocr-split")).toBe(true);
-    expect(fakeDoc.getElementById("bz-ocr-reader-style")?.textContent).toContain(
-      "overflow: auto",
-    );
+    const styles = fakeDoc.getElementById("bz-ocr-reader-style")?.textContent;
+    expect(styles).toContain("overflow: hidden");
+    expect(styles).toContain("overflow-y: scroll");
+    expect(styles).toContain("pointer-events: auto");
+    expect(styles).toContain("var(--bz-reader-background, transparent)");
+    expect(styles).toContain("var(--bz-reader-foreground, inherit)");
+    expect(styles).not.toContain("background: #fff");
+    expect(styles).not.toContain("color: #1f2328");
+    const actionButtons = pane?.root.querySelectorAll("button") ?? [];
+    expect(actionButtons.map((button) => button.textContent)).toEqual([
+      "重新翻译",
+      "中止",
+      "关闭",
+    ]);
+    expect(actionButtons.every((button) => button.classList.contains("bz-ocr-button-primary"))).toBe(true);
 
     closeOcrPane(reader._instanceID);
     expect(fakeDoc.body.classList.contains("bz-ocr-split")).toBe(false);
     expect(split.children).toEqual([primary]);
   });
 
+  it("syncs the actual PDF reading theme and follows theme changes", () => {
+    let observerCallback: MutationCallback | undefined;
+    const disconnect = vi.fn();
+    class FakeMutationObserver {
+      constructor(callback: MutationCallback) {
+        observerCallback = callback;
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
+    }
+    Object.assign(fakeDoc, {
+      defaultView: { MutationObserver: FakeMutationObserver },
+    });
+    const pdfRoot = fakeDoc.createElement("html");
+    const readerState = {
+      colorScheme: "dark",
+      darkTheme: { background: "#F4ECD8", foreground: "#5B4636" },
+      lightTheme: null,
+    };
+    Object.assign(reader, { _internalReader: { _state: readerState } });
+    const frame = fakeDoc.createElement("iframe");
+    Object.assign(frame, {
+      contentDocument: { documentElement: pdfRoot },
+      contentWindow: {},
+    });
+    primary.appendChild(frame);
+
+    const pane = openOcrPane(reader, doc, {
+      title: "全文翻译 — paper.pdf",
+      onRerun: vi.fn(),
+    });
+
+    expect(pane?.root.style["--bz-reader-background"]).toBe("#F4ECD8");
+    expect(pane?.root.style["--bz-reader-foreground"]).toBe("#5B4636");
+    expect(observerCallback).toBeDefined();
+
+    readerState.darkTheme = { background: "#2E3440", foreground: "#D8DEE9" };
+    observerCallback?.([], {} as MutationObserver);
+
+    expect(pane?.root.style["--bz-reader-background"]).toBe("#2E3440");
+    expect(pane?.root.style["--bz-reader-foreground"]).toBe("#D8DEE9");
+    closeOcrPane(reader._instanceID);
+    expect(disconnect).toHaveBeenCalled();
+  });
+
   it("clamps dragging to 25–75% and resets to 50% on double click", () => {
     openOcrPane(reader, doc, {
       title: "全文翻译 — paper.pdf",
       onRerun: vi.fn(),
-      onRetry: vi.fn(),
     });
     const resizer = split.querySelector(".bz-ocr-resizer");
     if (!resizer) throw new Error("Missing resizer");
@@ -345,7 +415,7 @@ describe("OCR split view", () => {
     const closeButton = split
       .querySelectorAll("button")
       .find((button) => button.textContent === "关闭");
-    closeButton?.fire("click");
+    closeButton?.fire("pointerdown");
     expect(split.querySelector(".bz-ocr-pane")).toBeNull();
   });
 
@@ -355,7 +425,6 @@ describe("OCR split view", () => {
     const pane = openOcrPane(reader, doc, {
       title: "全文翻译 — paper.pdf",
       onRerun: vi.fn(),
-      onRetry: vi.fn(),
     });
 
     expect(pane).toBeNull();

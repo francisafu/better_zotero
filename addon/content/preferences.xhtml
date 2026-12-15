@@ -7,21 +7,32 @@
     #betterzotero-preferences .bz-field { width: 100%; box-sizing: border-box; }
     #betterzotero-preferences .bz-row { margin: 0.35em 0; }
     #betterzotero-preferences .bz-error { color: var(--color-red, #b00020); }
-    #betterzotero-preferences .bz-glossary-table,
-    #betterzotero-preferences .bz-stats-table { border-collapse: collapse; width: 100%; }
-    #betterzotero-preferences .bz-glossary-table th,
-    #betterzotero-preferences .bz-glossary-table td,
-    #betterzotero-preferences .bz-stats-table th,
-    #betterzotero-preferences .bz-stats-table td {
-      border: 1px solid var(--border-secondary, #bbb);
-      padding: 0.25em 0.4em;
-      text-align: left;
-      white-space: nowrap;
+    #betterzotero-preferences .bz-brand { margin: 0 0 1em; }
+    #betterzotero-preferences .bz-brand-icon { width: 44px; height: 44px; margin-right: 10px; }
+    #betterzotero-preferences .bz-brand-title { margin: 0; font-size: 1.4em; }
+    #betterzotero-preferences .bz-brand-tagline { opacity: 0.75; }
+    #betterzotero-preferences .bz-stats-summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 8px;
     }
-    #betterzotero-preferences .bz-glossary-table input { width: 100%; box-sizing: border-box; }
-    #betterzotero-preferences .bz-stats-scroll { overflow: auto; max-height: 30em; }
-    #betterzotero-preferences .bz-stats-service { font-weight: bold; }
+    #betterzotero-preferences .bz-stats-card {
+      padding: 10px 12px;
+      border: 1px solid var(--border-secondary, #bbb);
+      border-radius: 6px;
+      background: var(--material-sidepane, Canvas);
+    }
+    #betterzotero-preferences .bz-stats-label { display: block; opacity: 0.75; margin-bottom: 4px; }
+    #betterzotero-preferences .bz-stats-value { display: block; font-size: 1.35em; }
   </html:style>
+
+  <hbox class="bz-brand" align="center">
+    <html:img class="bz-brand-icon" src="chrome://betterzotero/content/icons/icon.svg" alt="" />
+    <vbox>
+      <html:h1 class="bz-brand-title">Better Zotero</html:h1>
+      <description class="bz-brand-tagline">Make Zotero Great Again!</description>
+    </vbox>
+  </hbox>
 
   <groupbox aria-label="翻译服务">
     <label><html:h2>翻译服务</html:h2></label>
@@ -149,38 +160,16 @@
 
   <groupbox aria-label="术语库">
     <label><html:h2>术语库</html:h2></label>
-    <html:label class="bz-row">
-      <html:input id="bz-glossary-enabled" type="checkbox"
-        data-pref="glossary.enabled" />
-      翻译时启用术语库
-    </html:label>
-    <html:table class="bz-glossary-table">
-      <html:thead>
-        <html:tr><html:th>原文</html:th><html:th>译文</html:th><html:th>操作</html:th></html:tr>
-      </html:thead>
-      <html:tbody id="bz-glossary-rows"></html:tbody>
-    </html:table>
-    <hbox class="bz-row" align="center">
-      <html:button id="bz-glossary-add" type="button" disabled="true">添加术语</html:button>
-      <description id="bz-glossary-count">当前条数：0</description>
+    <description>在独立对话框中管理术语、启停术语库并保存到 Zotero 笔记。</description>
+    <hbox class="bz-row">
+      <html:button id="bz-glossary-settings" type="button">术语库设置</html:button>
     </hbox>
-    <description id="bz-glossary-status"></description>
-  </groupbox>
-
-  <groupbox aria-label="OCR">
-    <label><html:h2>OCR</html:h2></label>
-    <vbox class="bz-row">
-      <html:label for="bz-ocr-token">PaddleOCR AI Studio Token</html:label>
-      <html:input id="bz-ocr-token" class="bz-field" type="password"
-        autocomplete="off" data-pref="ocr.token" />
-    </vbox>
   </groupbox>
 
   <groupbox aria-label="统计">
     <label><html:h2>统计</html:h2></label>
-    <description>请求按服务、operation、endpoint、model、purpose 记录；AI 用量只采用 API 返回值，不估算费用。</description>
     <description>重置会清空已完成累计值；重置前已经开始且仍在进行的请求会保留，并计入重置后的统计。</description>
-    <html:div id="bz-stats-table" class="bz-stats-scroll"></html:div>
+    <html:div id="bz-stats-table"></html:div>
     <hbox class="bz-row" align="center">
       <html:button id="bz-stats-reset" type="button">重置统计</html:button>
       <description id="bz-stats-reset-status"></description>

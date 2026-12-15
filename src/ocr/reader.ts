@@ -1,5 +1,5 @@
 import { config } from "../../package.json";
-import { runReaderOcr } from "./run";
+import { runReaderFullText } from "./run";
 
 export type OcrReader = Pick<
   _ZoteroTypes.ReaderInstance,
@@ -11,13 +11,14 @@ export interface OcrPane {
   resizer: HTMLDivElement;
   body: HTMLDivElement;
   status: HTMLSpanElement;
-  retryButton: HTMLButtonElement;
+  rerunButton: HTMLButtonElement;
+  abortButton: HTMLButtonElement;
 }
 
 interface OcrPaneOptions {
   title: string;
   onRerun: () => void | Promise<void>;
-  onRetry: () => void | Promise<void>;
+  onAbort?: () => void | Promise<void>;
 }
 
 interface ReaderUi {
@@ -27,6 +28,7 @@ interface ReaderUi {
   message: HTMLElement | null;
   fallback: boolean;
   stopDragging: (() => void) | null;
+  stopReadingThemeSync: (() => void) | null;
 }
 
 const STYLE_ID = "bz-ocr-reader-style";
@@ -52,11 +54,17 @@ body.bz-ocr-split #split-view > .bz-ocr-resizer {
 body.bz-ocr-split .split-view > .bz-ocr-pane,
 body.bz-ocr-split #split-view > .bz-ocr-pane {
   display: flex;
+  position: relative;
+  z-index: 3;
   flex: 1;
+  height: 100%;
   min-width: 0;
-  overflow: auto;
-  background: var(--material-sidepane);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bz-reader-background, transparent);
+  color: var(--bz-reader-foreground, inherit);
   flex-direction: column;
+  pointer-events: auto;
 }
 .bz-ocr-header {
   display: flex;
@@ -70,20 +78,41 @@ body.bz-ocr-split #split-view > .bz-ocr-pane {
 .bz-ocr-title { font-weight: 600; margin-right: auto; }
 .bz-ocr-status { flex-basis: 100%; opacity: 0.75; font-size: 0.9em; }
 .bz-ocr-body {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  position: relative;
+  height: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  pointer-events: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 24px;
+  background: var(--bz-reader-background, transparent);
+  color: var(--bz-reader-foreground, inherit);
   font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif;
   line-height: 1.7;
   font-size: 16px;
 }
-.bz-ocr-body section.page { border-bottom: 1px dashed #bbb; padding: 20px 0; }
+.bz-ocr-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.bz-ocr-button-primary {
+  background: var(--accent, #2ea44f) !important;
+  border-color: var(--accent, #2ea44f) !important;
+  color: var(--accent-contrast, #fff) !important;
+  font-weight: 600;
+}
 .bz-ocr-body p { margin: 0 0 0.6em; }
 .bz-ocr-body table { border-collapse: collapse; width: 100%; margin: 0.6em 0; }
 .bz-ocr-body td, .bz-ocr-body th { border: 1px solid #bbb; padding: 4px 6px; }
 .bz-ocr-body img { max-width: 100%; }
-.bz-ocr-failures { color: var(--fill-error); }
 .bz-ocr-message { margin-left: 8px; color: var(--fill-error); }
 `;
 
@@ -97,6 +126,7 @@ function stateFor(reader: OcrReader, doc: Document): ReaderUi {
       message: null,
       fallback: false,
       stopDragging: null,
+      stopReadingThemeSync: null,
     };
     readerUis.set(reader._instanceID, state);
   } else {
@@ -114,7 +144,21 @@ function createButton(
   const button = doc.createElement("button");
   button.type = "button";
   button.textContent = label;
-  button.addEventListener("click", onClick);
+  button.style.cursor = "pointer";
+  button.style.font = "inherit";
+  button.style.fontSize = "12px";
+  button.style.lineHeight = "1.4";
+  button.style.padding = "5px 10px";
+  button.style.borderRadius = "5px";
+  button.style.border = "1px solid var(--border-secondary, #d4d4d4)";
+  button.style.background = "var(--material-button, transparent)";
+  button.style.color = "inherit";
+  button.style.pointerEvents = "auto";
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onClick();
+  });
   return button;
 }
 
@@ -204,10 +248,103 @@ function installResizer(
   });
 }
 
+function pdfFrameFor(doc: Document): HTMLIFrameElement | null {
+  return doc.querySelector(".primary-view, #primary-view")?.querySelector("iframe") ?? null;
+}
+
+interface ReaderTheme {
+  background?: unknown;
+  foreground?: unknown;
+}
+
+interface ReaderThemeState {
+  colorScheme?: unknown;
+  lightTheme?: ReaderTheme | null;
+  darkTheme?: ReaderTheme | null;
+}
+
+function applyReadingColors(
+  state: ReaderUi,
+  background: unknown,
+  foreground: unknown,
+): void {
+  if (!state.pane) return;
+  state.pane.root.style.setProperty(
+    "--bz-reader-background",
+    typeof background === "string" && background ? background : "#FFFFFF",
+  );
+  state.pane.root.style.setProperty(
+    "--bz-reader-foreground",
+    typeof foreground === "string" && foreground ? foreground : "#000000",
+  );
+}
+
+function syncReadingTheme(state: ReaderUi): void {
+  if (!state.pane) return;
+  // zotero-types omits ReaderInstance's private state, forwarded by its runtime Proxy.
+  const readerWithInternals = state.reader as unknown as {
+    _internalReader?: { _state?: ReaderThemeState };
+  };
+  const readerState = readerWithInternals._internalReader?._state;
+  if (readerState) {
+    const forcedScheme = readerState.colorScheme;
+    const scheme = forcedScheme === "light" || forcedScheme === "dark"
+      ? forcedScheme
+      : state.doc.defaultView?.matchMedia("(prefers-color-scheme: dark)")?.matches === true
+        ? "dark"
+        : "light";
+    const theme = scheme === "dark" ? readerState.darkTheme : readerState.lightTheme;
+    applyReadingColors(state, theme?.background, theme?.foreground);
+    return;
+  }
+
+  const frame = pdfFrameFor(state.doc);
+  const pdfRoot = frame?.contentDocument?.documentElement;
+  const background = pdfRoot?.style.getPropertyValue("--background-color").trim();
+  if (!background) return;
+  // PDFView exposes its selected theme on the same-origin iframe window.
+  const frameWindow = frame?.contentWindow as unknown as {
+    theme?: ReaderTheme | null;
+  } | undefined;
+  applyReadingColors(state, background, frameWindow?.theme?.foreground);
+}
+
+function watchReadingTheme(state: ReaderUi): void {
+  state.stopReadingThemeSync?.();
+  state.stopReadingThemeSync = null;
+  syncReadingTheme(state);
+  const frame = pdfFrameFor(state.doc);
+  if (!frame) return;
+
+  const Observer = state.doc.defaultView?.MutationObserver;
+  let observer: MutationObserver | null = null;
+  const observe = () => {
+    observer?.disconnect();
+    observer = null;
+    syncReadingTheme(state);
+    const pdfRoot = frame.contentDocument?.documentElement;
+    if (pdfRoot && Observer) {
+      observer = new Observer(syncReadingTheme.bind(null, state));
+      observer.observe(pdfRoot, {
+        attributes: true,
+        attributeFilter: ["style", "data-color-scheme"],
+      });
+    }
+  };
+  frame.addEventListener("load", observe);
+  observe();
+  state.stopReadingThemeSync = () => {
+    observer?.disconnect();
+    frame.removeEventListener("load", observe);
+  };
+}
+
 export function closeOcrPane(readerId: string): void {
   const state = readerUis.get(readerId);
   if (!state) return;
   state.stopDragging?.();
+  state.stopReadingThemeSync?.();
+  state.stopReadingThemeSync = null;
   state.doc.body.classList.remove("bz-ocr-split");
   state.doc.body.style.removeProperty("--bz-ocr-left");
   state.pane?.root.remove();
@@ -225,7 +362,10 @@ export function openOcrPane(
   options: OcrPaneOptions,
 ): OcrPane | null {
   const state = stateFor(reader, doc);
-  if (state.pane) return state.pane;
+  if (state.pane) {
+    syncReadingTheme(state);
+    return state.pane;
+  }
 
   const splitView = findSplitView(doc);
   if (!splitView) {
@@ -251,7 +391,7 @@ export function openOcrPane(
   const status = doc.createElement("span");
   status.className = "bz-ocr-status";
   status.setAttribute("role", "status");
-  const rerunButton = createButton(doc, "重新 OCR", () => {
+  const rerunButton = createButton(doc, "重新翻译", () => {
     Promise.resolve()
       .then(options.onRerun)
       .catch((error) => {
@@ -259,22 +399,29 @@ export function openOcrPane(
         ztoolkit.log(error);
       });
   });
-  const retryButton = createButton(doc, "重试失败块", () => {
+  const abortButton = createButton(doc, "中止", () => {
     Promise.resolve()
-      .then(options.onRetry)
+      .then(options.onAbort)
       .catch((error) => {
         showOcrError(reader, doc, errorMessage(error), true);
         ztoolkit.log(error);
       });
   });
-  retryButton.hidden = true;
+  abortButton.hidden = true;
+  abortButton.className = "bz-ocr-button-primary";
+  rerunButton.className = "bz-ocr-button-primary";
   const closeButton = createButton(doc, "关闭", () => {
     closeOcrPane(reader._instanceID);
   });
-  header.append(title, status, rerunButton, retryButton, closeButton);
+  closeButton.className = "bz-ocr-button-primary";
+  const actions = doc.createElement("div");
+  actions.className = "bz-ocr-actions";
+  actions.append(rerunButton, abortButton, closeButton);
+  header.append(title, status, actions);
 
   const body = doc.createElement("div");
   body.className = "bz-ocr-body";
+  body.tabIndex = 0;
   root.append(header, body);
   splitView.primary.insertAdjacentElement("afterend", resizer);
   resizer.insertAdjacentElement("afterend", root);
@@ -282,9 +429,28 @@ export function openOcrPane(
   doc.body.style.setProperty("--bz-ocr-left", "50%");
   installResizer(state, splitView.split, resizer);
 
-  state.pane = { root, resizer, body, status, retryButton };
-  showOcrProgress(reader, doc, "准备 OCR…");
+  state.pane = {
+    root,
+    resizer,
+    body,
+    status,
+    rerunButton,
+    abortButton,
+  };
+  watchReadingTheme(state);
+  showOcrProgress(reader, doc, "准备全文翻译…");
   return state.pane;
+}
+
+export function setOcrRunning(
+  reader: OcrReader,
+  doc: Document,
+  running: boolean,
+): void {
+  const state = stateFor(reader, doc);
+  if (!state.pane) return;
+  state.pane.abortButton.hidden = !running;
+  state.pane.rerunButton.hidden = running;
 }
 
 export function showOcrProgress(
@@ -294,6 +460,7 @@ export function showOcrProgress(
 ): void {
   const state = stateFor(reader, doc);
   setStatus(state, message);
+  setOcrRunning(reader, doc, true);
   if (!state.pane) return;
   const progress = doc.createElement("p");
   progress.className = "bz-ocr-progress";
@@ -313,20 +480,13 @@ export function showOcrResult(
   reader: OcrReader,
   doc: Document,
   html: string,
-  failedCount: number,
 ): void {
   const state = stateFor(reader, doc);
+  syncReadingTheme(state);
   setStatus(state, "翻译完成，等待自动保存");
+  setOcrRunning(reader, doc, false);
   if (!state.pane) return;
   state.pane.body.innerHTML = html;
-  state.pane.retryButton.hidden = failedCount === 0;
-  state.pane.body.querySelector(".bz-ocr-failures")?.remove();
-  if (failedCount > 0) {
-    const summary = doc.createElement("p");
-    summary.className = "bz-ocr-failures";
-    summary.textContent = `翻译失败块：${failedCount}`;
-    state.pane.body.appendChild(summary);
-  }
 }
 
 export function showOcrError(
@@ -337,6 +497,7 @@ export function showOcrError(
 ): void {
   const state = stateFor(reader, doc);
   setStatus(state, message);
+  setOcrRunning(reader, doc, false);
   if (!state.pane || preserveContent) return;
   const error = doc.createElement("p");
   error.className = "bz-ocr-error";
@@ -348,18 +509,35 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const FULL_TEXT_ICON = `
+  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+    stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <path d="m5 8 6 6" />
+    <path d="m4 14 6-6 2-3" />
+    <path d="M2 5h12" />
+    <path d="M7 2h1" />
+    <path d="m22 22-5-10-5 10" />
+    <path d="M14 18h6" />
+  </svg>`;
+
 export const handleOcrToolbar: _ZoteroTypes.Reader.EventHandler<
   "renderToolbar"
 > = (event) => {
-  let button = event.doc.querySelector<HTMLButtonElement>(".bz-ocr-button");
+  let button = event.doc.querySelector<HTMLButtonElement>(".bz-fulltext-button");
   if (!button) {
     button = event.doc.createElement("button");
     button.type = "button";
-    button.className = "toolbar-button bz-ocr-button";
-    button.title = "OCR 全文翻译";
-    button.textContent = "OCR";
+    button.className = "toolbar-button bz-fulltext-button";
+    button.title = "全文翻译";
+    button.setAttribute("aria-label", "全文翻译");
+    button.style.display = "inline-flex";
+    button.style.alignItems = "center";
+    button.style.justifyContent = "center";
+    button.style.padding = "5px 7px";
+    button.innerHTML = FULL_TEXT_ICON;
     button.addEventListener("click", () => {
-      void runReaderOcr(event.reader, event.doc).catch((error) => {
+      void runReaderFullText(event.reader, event.doc).catch((error) => {
         showOcrError(event.reader, event.doc, errorMessage(error));
         ztoolkit.log(error);
       });
@@ -400,7 +578,7 @@ export function unregisterOcrToolbar(): void {
     closeOcrPane(state.reader._instanceID);
     state.message?.remove();
     state.doc.getElementById(STYLE_ID)?.remove();
-    state.doc.querySelectorAll(".bz-ocr-button").forEach((button) => {
+    state.doc.querySelectorAll(".bz-fulltext-button").forEach((button) => {
       button.remove();
     });
   }

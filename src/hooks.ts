@@ -13,12 +13,14 @@ import {
   unregisterStyleColumns,
 } from "./style/columns";
 import { registerSelection, unregisterSelection } from "./translate/selection";
+import { abortAllOcrRuns } from "./ocr/run";
 import { registerMenus, unregisterMenus } from "./modules/menus";
 import {
   onPrefsLoad,
   onPrefsUnload,
   shutdownPreferencePanes,
 } from "./prefs/pane";
+import { shutdownGlossaryDialogs } from "./glossary/dialog";
 
 async function onStartup() {
   await Promise.all([
@@ -56,12 +58,14 @@ async function onMainWindowUnload(win: Window): Promise<void> {
 }
 
 function onShutdown(): void {
+  abortAllOcrRuns();
   unregisterSelection();
   unregisterOcrToolbar();
   void unregisterStyleColumns();
   unregisterCollectionCounts();
   unregisterMenus();
   shutdownPreferencePanes();
+  shutdownGlossaryDialogs();
   void flushStats();
   ztoolkit.unregisterAll();
   addon.data.alive = false;

@@ -99,12 +99,14 @@ describe("custom item tree columns", () => {
     vi.stubGlobal("OS", {
       Path: { join: (...parts: string[]) => parts.join("/") },
     });
-    vi.stubGlobal("IOUtils", {
-      readUTF8: vi.fn(async () => {
-        throw new Error("No cache file");
-      }),
-      writeUTF8: vi.fn(async () => 1),
-      makeDirectory: vi.fn(async () => {}),
+    Object.assign(Zotero, {
+      File: {
+        getContentsAsync: vi.fn(async () => {
+          throw new Error("No cache file");
+        }),
+        putContentsAsync: vi.fn(async () => 1),
+        createDirectoryIfMissingAsync: vi.fn(async () => undefined),
+      },
     });
   });
 
@@ -160,7 +162,7 @@ describe("custom item tree columns", () => {
       }),
     } as XMLHttpRequest);
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
-    await vi.waitFor(() => expect(IOUtils.writeUTF8).toHaveBeenCalled());
+    await vi.waitFor(() => expect(Zotero.File.putContentsAsync).toHaveBeenCalled());
 
     const provided = journalDataProvider(item);
     expect(provided.split("\n")[0]).toBe("001000.095200");

@@ -1,13 +1,10 @@
 import { getPrefJSON, setPrefJSON } from "./utils/prefs";
 
-export type StatsService = "ai" | "easyscholar" | "paddleocr";
+export type StatsService = "ai" | "easyscholar" | "deepseek";
 export type StatsOperation =
   | "translate"
   | "publicationRank"
-  | "submit"
-  | "query"
-  | "resultDownload"
-  | "imageDownload";
+  | "documentUpload";
 export type TranslationPurpose = "selection" | "title" | "fulltext";
 
 export interface RequestMetadata {

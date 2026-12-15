@@ -1,12 +1,18 @@
+export function joinPath(...parts: string[]): string {
+  const path = parts.join("/");
+  return Zotero.isWin ? path.replace(/\//g, "\\") : path;
+}
+
 export function dataFile(name: string): string {
-  return OS.Path.join(Zotero.DataDirectory.dir, "betterzotero", name);
+  return joinPath(
+    Zotero.DataDirectory.dir,
+    "betterzotero",
+    ...name.split("/").filter(Boolean),
+  );
 }
 
 export async function ensureDir(name = ""): Promise<string> {
   const path = dataFile(name);
-  await IOUtils.makeDirectory(path, {
-    createAncestors: true,
-    ignoreExisting: true,
-  });
+  await Zotero.File.createDirectoryIfMissingAsync(path);
   return path;
 }

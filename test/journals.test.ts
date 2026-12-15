@@ -188,16 +188,17 @@ describe("easyScholar requests and cache", () => {
     vi.stubGlobal("OS", {
       Path: { join: (...parts: string[]) => parts.join("/") },
     });
-    vi.stubGlobal("IOUtils", {
-      readUTF8: vi.fn(async () => {
-        if (diskContents === null) throw new Error("No cache file");
-        return diskContents;
-      }),
-      writeUTF8: vi.fn(async (_path: string, contents: string) => {
-        diskContents = contents;
-        return contents.length;
-      }),
-      makeDirectory: vi.fn(async () => {}),
+    Object.assign(Zotero, {
+      File: {
+        getContentsAsync: vi.fn(async () => {
+          if (diskContents === null) throw new Error("No cache file");
+          return diskContents;
+        }),
+        putContentsAsync: vi.fn(async (_path: string, contents: string) => {
+          diskContents = contents;
+        }),
+        createDirectoryIfMissingAsync: vi.fn(async () => undefined),
+      },
     });
     // Reload module-local cache and statistics state for isolated integration tests.
     journals = await import("../src/style/journals");

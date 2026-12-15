@@ -1,12 +1,10 @@
 import hooks from "./hooks";
 import { config } from "../package.json";
 import { createZToolkit } from "./utils/ztoolkit";
-import type { Block } from "./ocr/blocks";
 import type { ZToolkit } from "./utils/ztoolkit";
 
 export interface OcrCacheEntry {
   attachmentKey: string;
-  blocks: Block[];
   html: string;
   savedAttachmentID?: number;
 }

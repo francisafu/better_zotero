@@ -102,6 +102,33 @@ describe("AI client and translation tasks", () => {
     );
   });
 
+  it("sends DeepSeek file content blocks and output limits", async () => {
+    await startServer((_request, response) => {
+      response.end(JSON.stringify({ choices: [{ message: { content: "译文" } }] }));
+    });
+    const { translateText } = await import("../src/translate/client");
+
+    await expect(translateText({
+      system: "system",
+      user: "translate document",
+      stream: false,
+      fileId: "file-api-test",
+      model: "deepseek-flash",
+      maxTokens: 131072,
+    })).resolves.toMatchObject({ text: "译文" });
+
+    const body = JSON.parse(server?.requests[0]?.body ?? "{}");
+    expect(body.model).toBe("deepseek-flash");
+    expect(body.max_tokens).toBe(131072);
+    expect(body.messages[1]).toEqual({
+      role: "user",
+      content: [
+        { type: "file", file_id: "file-api-test" },
+        { type: "text", text: "translate document" },
+      ],
+    });
+  });
+
   it("normalizes usage and cache reports from non-streaming responses", async () => {
     const usages = [
       { prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 64 } },
@@ -213,6 +240,52 @@ describe("AI client and translation tasks", () => {
       outputTokens: 3,
       cachedTokens: 5,
       usageReported: 2,
+    });
+  });
+
+  it("cancels an active streaming request without retrying and finishes stats once", async () => {
+    setDefaultPreferences("http://ai.test");
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const onRetry = vi.fn();
+    const request = vi.fn((
+      _method: string,
+      _url: string,
+      options: {
+        cancellerReceiver?: (canceller: () => void) => void;
+        requestObserver?: (xhr: XMLHttpRequest) => void;
+      },
+    ) => {
+      options.cancellerReceiver?.(cancel);
+      options.requestObserver?.({ onprogress: null } as unknown as XMLHttpRequest);
+      return Promise.withResolvers<XMLHttpRequest>().promise;
+    });
+    vi.stubGlobal("Zotero", {
+      Prefs: Zotero.Prefs,
+      HTTP: { request },
+    });
+    const { translateText } = await import("../src/translate/client");
+    statsModule = await import("../src/stats");
+
+    const result = translateText({
+      system: "system",
+      user: "source",
+      stream: true,
+      signal: controller.signal,
+      onRetry,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onlyOperation()).toMatchObject({
+      requests: 1,
+      successes: 0,
+      failures: 1,
+      inFlight: 0,
     });
   });
 

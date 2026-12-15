@@ -1,3 +1,5 @@
+import { isAbortError, sleep, throwIfAborted } from "./abort";
+
 export interface HttpErrorDetails {
   status: number;
   responseText: string;
@@ -21,6 +23,7 @@ export class HttpRequestError extends Error {
 export interface RetryOptions {
   maxAttempts?: number;
   onRetry?: (attempt: number, error: unknown) => void;
+  signal?: AbortSignal;
 }
 
 export function parseRetryAfter(
@@ -76,19 +79,18 @@ export function isRetryableError(error: unknown): boolean {
   ].includes(code);
 }
 
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 export async function withRetry<T>(
   fn: (attempt: number) => Promise<T>,
   options: RetryOptions = {},
 ): Promise<T> {
   const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
   for (let attempt = 1; ; attempt += 1) {
+    throwIfAborted(options.signal);
     try {
       return await fn(attempt);
     } catch (error) {
+      if (isAbortError(error)) throw error;
+      throwIfAborted(options.signal);
       if (attempt >= maxAttempts || !isRetryableError(error)) throw error;
       const retryAfterMs =
         error instanceof HttpRequestError && error.status === 429
@@ -96,7 +98,7 @@ export async function withRetry<T>(
           : null;
       const delay = retryAfterMs ?? 1000 * 2 ** (attempt - 1);
       options.onRetry?.(attempt + 1, error);
-      if (delay > 0) await wait(delay);
+      if (delay > 0) await sleep(delay, options.signal);
     }
   }
 }

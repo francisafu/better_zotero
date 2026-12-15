@@ -32,6 +32,39 @@ describe("withRetry", () => {
     expect(attempts).toBe(3);
   });
 
+  it("aborts a retry wait immediately without another attempt", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+    const fn = vi.fn(async () => {
+      throw httpError(500);
+    });
+    const onRetry = vi.fn();
+    const result = withRetry(fn, { signal: controller.signal, onRetry });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+
+  it("does not retry an AbortError even without a signal", async () => {
+    const error = new Error("cancelled");
+    error.name = "AbortError";
+    const fn = vi.fn(async () => {
+      throw error;
+    });
+    await expect(withRetry(fn)).rejects.toBe(error);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry 401 or parsing errors", async () => {
     const unauthorized = vi.fn(async () => {
       throw httpError(401);

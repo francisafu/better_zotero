@@ -3,9 +3,9 @@
     "better_zotero@FrancisFu": {
       "updates": [
         {
-          "version": "0.3.5",
-          "update_link": "https://github.com/francisafu/better_zotero/releases/download/v0.3.5/better-zotero.xpi",
-          "update_hash": "sha512:756dc7dd41f49436e90684e5b1dd28f2c78c750a73787010f39c1c71bb65e7ebf5e0641231d5910dba914e8c6dc10b57bbb9bc733f35a4db02248212168e34d0",
+          "version": "0.8.1",
+          "update_link": "https://github.com/francisafu/better_zotero/releases/download/v0.8.1/better-zotero.xpi",
+          "update_hash": "sha512:091d97813575c742c8ebbf674511cdd5cb9e3f75bce8e31255ecac68d342802108910701098fe0b1fd2906954ad03e03f80f35dfc28b5de45f8820c40b2ec309",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0",

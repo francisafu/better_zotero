@@ -11,6 +11,7 @@ if (!basicTool.getGlobal("Zotero")[config.addonInstance]) {
   defineGlobal("Zotero_Tabs");
   defineGlobal("window");
   defineGlobal("document");
+  defineGlobal("AbortController");
   defineGlobal("crypto");
   defineGlobal("TextEncoder");
   _globalThis.addon = new Addon();

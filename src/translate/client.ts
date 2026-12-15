@@ -12,6 +12,7 @@ import {
   withRetry,
 } from "../net/retry";
 import { createSseParser } from "./sse";
+import { throwIfAborted, withCanceller } from "../net/abort";
 
 export interface TranslateTextOptions {
   system: string;
@@ -20,6 +21,12 @@ export interface TranslateTextOptions {
   onDelta?: (text: string) => void;
   onRetry?: (attempt: number) => void;
   purpose?: TranslationPurpose;
+  signal?: AbortSignal;
+  fileId?: string;
+  endpoint?: string;
+  model?: string;
+  timeout?: number;
+  maxTokens?: number;
 }
 
 export interface TranslateTextResult {
@@ -80,9 +87,10 @@ function retryAfterMs(xhr: XMLHttpRequest): number | null {
 export async function translateText(
   options: TranslateTextOptions,
 ): Promise<TranslateTextResult> {
-  const endpoint = getPref<string>("translate.endpoint");
+  throwIfAborted(options.signal);
+  const endpoint = options.endpoint ?? getPref<string>("translate.endpoint");
   const apiKey = getPref<string>("translate.apiKey");
-  const model = getPref<string>("translate.model");
+  const model = options.model ?? getPref<string>("translate.model");
   if (!endpoint?.trim() || !apiKey?.trim() || !model?.trim()) {
     throw new Error("请先在设置中配置 AI 接口");
   }
@@ -92,9 +100,18 @@ export async function translateText(
     model,
     messages: [
       { role: "system", content: options.system },
-      { role: "user", content: options.user },
+      {
+        role: "user",
+        content: options.fileId
+          ? [
+              { type: "file", file_id: options.fileId },
+              { type: "text", text: options.user },
+            ]
+          : options.user,
+      },
     ],
     stream: options.stream,
+    ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
     ...(options.stream ? { stream_options: { include_usage: true } } : {}),
   });
 
@@ -112,34 +129,37 @@ export async function translateText(
     let progressError: unknown = null;
 
     try {
-      const xhr = await Zotero.HTTP.request("POST", url, {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + apiKey,
-        },
-        body,
-        responseType: "text",
-        timeout: 120000,
-        successCodes: false,
-        errorDelayIntervals: [],
-        requestObserver: (observedXhr: XMLHttpRequest) => {
-          if (!parser) return;
-          observedXhr.onprogress = () => {
-            if (progressError) return;
-            try {
-              const current = responseText(observedXhr);
-              const delta = parser.feed(current.slice(preLength));
-              preLength = current.length;
-              if (delta) {
-                translated += delta;
-                options.onDelta?.(delta);
+      const xhr = await withCanceller(options.signal, (cancellerReceiver) =>
+        Zotero.HTTP.request("POST", url, {
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + apiKey,
+          },
+          body,
+          responseType: "text",
+          timeout: options.timeout ?? 120000,
+          successCodes: false,
+          errorDelayIntervals: [],
+          cancellerReceiver,
+          requestObserver: (observedXhr: XMLHttpRequest) => {
+            if (!parser) return;
+            observedXhr.onprogress = () => {
+              if (progressError) return;
+              try {
+                const current = responseText(observedXhr);
+                const delta = parser.feed(current.slice(preLength));
+                preLength = current.length;
+                if (delta) {
+                  translated += delta;
+                  options.onDelta?.(delta);
+                }
+              } catch (error) {
+                progressError = error;
               }
-            } catch (error) {
-              progressError = error;
-            }
-          };
-        },
-      });
+            };
+          },
+        }),
+      );
 
       const rawResponse = responseText(xhr);
       if (xhr.status !== 200) {
@@ -185,5 +205,6 @@ export async function translateText(
     }
   }, {
     onRetry: (attempt) => options.onRetry?.(attempt),
+    signal: options.signal,
   });
 }

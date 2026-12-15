@@ -25,7 +25,6 @@ declare namespace _ZoteroTypes {
       "style.journal.sortBy": string;
       "style.collections.countMode": string;
       "glossary.enabled": boolean;
-      "ocr.token": string;
     };
   }
 }

@@ -1,0 +1,81 @@
+<window id="betterzotero-glossary-dialog"
+  xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+  xmlns:html="http://www.w3.org/1999/xhtml"
+  title="Better Zotero 术语库"
+  width="780" height="580"
+  onload="window.arguments[0].onLoad(document.documentElement, event)"
+  onunload="window.arguments[0].onUnload(document.documentElement)">
+  <html:style>
+    #betterzotero-glossary-dialog {
+      font-family: system-ui, sans-serif;
+      background: var(--color-background, Canvas);
+      color: var(--fill-primary, CanvasText);
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    #betterzotero-glossary-dialog .bz-brand { margin-bottom: 12px; }
+    #betterzotero-glossary-dialog .bz-brand-icon { width: 36px; height: 36px; margin-right: 9px; }
+    #betterzotero-glossary-dialog .bz-brand-title { margin: 0; font-size: 1.3em; }
+    #betterzotero-glossary-dialog .bz-enabled { margin-bottom: 10px; }
+    #betterzotero-glossary-dialog .bz-enabled input { flex: 0 0 auto; margin: 0 6px 0 0; }
+    #betterzotero-glossary-dialog .bz-table-scroll {
+      min-height: 0;
+      max-height: 390px;
+      overflow: auto;
+      border: 1px solid var(--border-secondary, #bbb);
+      border-radius: 5px;
+      background: var(--color-background, Canvas);
+    }
+    #betterzotero-glossary-dialog .bz-table { width: 100%; border-collapse: collapse; }
+    #betterzotero-glossary-dialog th,
+    #betterzotero-glossary-dialog td { padding: 6px; border-bottom: 1px solid var(--border-secondary, #bbb); }
+    #betterzotero-glossary-dialog th {
+      position: sticky;
+      top: 0;
+      background: var(--color-background, Canvas);
+      color: inherit;
+      text-align: left;
+    }
+    #betterzotero-glossary-dialog input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--color-background, Canvas);
+      color: var(--fill-primary, CanvasText);
+    }
+    #betterzotero-glossary-dialog .bz-actions { margin-top: 10px; gap: 8px; }
+    #betterzotero-glossary-dialog .bz-status { margin-left: 10px; opacity: 0.75; }
+    #betterzotero-glossary-dialog .bz-save { background: #2ea44f; color: #fff; border-color: #2ea44f; }
+  </html:style>
+
+  <hbox class="bz-brand" align="center">
+    <html:img class="bz-brand-icon" src="chrome://betterzotero/content/icons/icon.svg" alt="" />
+    <vbox>
+      <html:h1 class="bz-brand-title">术语库设置</html:h1>
+      <description>保存为带 betterzotero-glossary 标签的 Zotero 独立笔记，随 Zotero 同步。</description>
+    </vbox>
+  </hbox>
+
+  <hbox class="bz-enabled" align="center">
+    <html:input id="bz-glossary-enabled" type="checkbox" />
+    <html:label for="bz-glossary-enabled">翻译时启用术语库</html:label>
+  </hbox>
+
+  <html:div class="bz-table-scroll">
+    <html:table class="bz-table">
+      <html:thead>
+        <html:tr><html:th>原文</html:th><html:th>译文</html:th><html:th>操作</html:th></html:tr>
+      </html:thead>
+      <html:tbody id="bz-glossary-rows"></html:tbody>
+    </html:table>
+  </html:div>
+
+  <hbox class="bz-actions" align="center">
+    <html:button id="bz-glossary-add" type="button" disabled="true">添加术语</html:button>
+    <description id="bz-glossary-count">当前条数：0</description>
+    <description id="bz-glossary-status" class="bz-status">正在加载…</description>
+  </hbox>
+  <hbox class="bz-actions" align="end">
+    <html:button id="bz-glossary-save" class="bz-save" type="button" disabled="true">保存</html:button>
+    <html:button id="bz-glossary-close" type="button">关闭</html:button>
+  </hbox>
+</window>

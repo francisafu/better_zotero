@@ -7,18 +7,16 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import type { Block } from "../src/ocr/blocks";
 import type { OcrCacheEntry } from "../src/addon";
 import {
-  retryFailedBlocks,
-  runReaderOcr,
+  abortAllOcrRuns,
+  runReaderFullText,
 } from "../src/ocr/run";
 
 const mocks = vi.hoisted(() => ({
-  runOcr: vi.fn(),
-  downloadImages: vi.fn(),
-  translateBlocks: vi.fn(),
-  translateFailedBlocks: vi.fn(),
+  uploadDeepSeekPdf: vi.fn(),
+  translateDeepSeekDocument: vi.fn(),
+  sanitizeDeepSeekHtml: vi.fn(),
   closeOcrPane: vi.fn(),
   isOcrPaneOpen: vi.fn(),
   openOcrPane: vi.fn(),
@@ -28,13 +26,12 @@ const mocks = vi.hoisted(() => ({
   showOcrStatus: vi.fn(),
 }));
 
-vi.mock("../src/ocr/paddleocr", () => ({ runOcr: mocks.runOcr }));
-vi.mock("../src/ocr/images", () => ({
-  downloadImages: mocks.downloadImages,
+vi.mock("../src/ocr/deepseek", () => ({
+  uploadDeepSeekPdf: mocks.uploadDeepSeekPdf,
+  translateDeepSeekDocument: mocks.translateDeepSeekDocument,
 }));
-vi.mock("../src/ocr/translate", () => ({
-  translateBlocks: mocks.translateBlocks,
-  translateFailedBlocks: mocks.translateFailedBlocks,
+vi.mock("../src/ocr/deepseek-html", () => ({
+  sanitizeDeepSeekHtml: mocks.sanitizeDeepSeekHtml,
 }));
 vi.mock("../src/ocr/reader", () => ({
   closeOcrPane: mocks.closeOcrPane,
@@ -56,7 +53,7 @@ let importFromFile: Mock;
 
 function cachedEntry(): OcrCacheEntry {
   const entry = addon.data.ocrCache.get(reader._instanceID);
-  if (!entry) throw new Error("OCR cache entry was not created");
+  if (!entry) throw new Error("Full-text cache entry was not created");
   return entry;
 }
 
@@ -73,7 +70,16 @@ beforeEach(() => {
   savedAttachment = {
     id: 99,
     getFilePathAsync: vi.fn(async () => "/storage/full-translation.html"),
+    setField: vi.fn(),
+    getField: vi.fn(() => "全文翻译 — paper.pdf"),
+    getNote: vi.fn(() => "<p>用户备注</p>"),
+    setNote: vi.fn(),
+    saveTx: vi.fn(async () => undefined),
   } as unknown as Zotero.Item;
+  const topLevelItem = {
+    id: 1,
+    getAttachments: vi.fn(() => []),
+  };
   const items = new Map<number, Zotero.Item>([
     [10, attachment],
     [99, savedAttachment],
@@ -85,19 +91,20 @@ beforeEach(() => {
 
   vi.stubGlobal("addon", { data: { ocrCache: new Map() } });
   vi.stubGlobal("ztoolkit", { log: vi.fn() });
-  vi.stubGlobal("OS", {
-    Path: {
-      join: (...parts: string[]) => parts.join("/").replaceAll("//", "/"),
-    },
-  });
-  vi.stubGlobal("IOUtils", { makeDirectory: vi.fn(async () => {}) });
   vi.stubGlobal("Zotero", {
     DataDirectory: { dir: "/data" },
-    File: { putContentsAsync: putContents },
+    debug: vi.fn(),
+    logError: vi.fn(),
+    File: {
+      putContentsAsync: putContents,
+      getContentsAsync: vi.fn(),
+      getBinaryContentsAsync: vi.fn(async () => "%PDF"),
+      createDirectoryIfMissingAsync: vi.fn(async () => undefined),
+    },
     Items: {
       get: vi.fn((id: number) => items.get(id)),
       exists: vi.fn((id: number) => items.has(id)),
-      getTopLevel: vi.fn(() => [{ id: 1 }]),
+      getTopLevel: vi.fn(() => [topLevelItem]),
     },
     Attachments: { importFromFile },
   });
@@ -106,43 +113,32 @@ beforeEach(() => {
     root: {},
     body: {},
     status: {},
-    retryButton: {},
+    rerunButton: {},
+    abortButton: {},
   });
   mocks.isOcrPaneOpen.mockReturnValue(false);
-  mocks.runOcr.mockResolvedValue(JSON.stringify({
-    result: {
-      layoutParsingResults: [{
-        markdown: { text: "Source text", images: {} },
-      }],
-    },
-  }));
-  mocks.downloadImages.mockResolvedValue(undefined);
-  mocks.translateBlocks.mockImplementation(async (blocks: Block[]) => {
-    for (const block of blocks) {
-      if (block.kind === "text") block.text = "译文";
-    }
-  });
-  mocks.translateFailedBlocks.mockImplementation(async (blocks: Block[]) => {
-    for (const block of blocks) {
-      if (!block.error) continue;
-      block.text = "重试译文";
-      delete block.error;
-    }
-    return 0;
-  });
+  mocks.uploadDeepSeekPdf.mockResolvedValue("file-api-test");
+  mocks.translateDeepSeekDocument.mockResolvedValue(
+    "<h2>引言</h2><p>DeepSeek 译文</p>",
+  );
+  mocks.sanitizeDeepSeekHtml.mockReturnValue(
+    "<h2>引言</h2><p>DeepSeek 译文</p>",
+  );
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("OCR execution and automatic attachment saving", () => {
-  it("automatically saves and overwrites the same child attachment on rerun", async () => {
-    await runReaderOcr(reader, doc, true);
+describe("DeepSeek full-text translation and attachments", () => {
+  it("automatically saves and overwrites the same attachment on rerun", async () => {
+    await runReaderFullText(reader, doc, true);
 
-    expect(mocks.runOcr).toHaveBeenCalledWith(attachment);
-    expect(mocks.downloadImages).toHaveBeenCalledOnce();
-    expect(mocks.translateBlocks).toHaveBeenCalledOnce();
+    expect(mocks.uploadDeepSeekPdf).toHaveBeenCalledWith(
+      attachment,
+      expect.any(AbortSignal),
+    );
+    expect(mocks.translateDeepSeekDocument).toHaveBeenCalledOnce();
     expect(importFromFile).toHaveBeenCalledOnce();
     expect(importFromFile.mock.calls[0][0]).toMatchObject({
       parentItemID: 1,
@@ -150,78 +146,124 @@ describe("OCR execution and automatic attachment saving", () => {
       contentType: "text/html",
     });
     expect(cachedEntry().savedAttachmentID).toBe(99);
-    expect(files.get("/data/betterzotero/ocr/PDFKEY/index.html")).toContain(
-      "译文",
+    expect(savedAttachment.setNote).toHaveBeenLastCalledWith(
+      "<p>用户备注</p>\n<!-- better-zotero:ocr source=PDFKEY engine=deepseek version=2 -->",
+    );
+    expect(savedAttachment.saveTx).toHaveBeenCalled();
+    expect(files.get("/data/betterzotero/fulltext/PDFKEY/index.html")).toContain(
+      "DeepSeek 译文",
     );
 
-    await runReaderOcr(reader, doc, true);
+    await runReaderFullText(reader, doc, true);
 
-    expect(mocks.runOcr).toHaveBeenCalledTimes(2);
+    expect(mocks.uploadDeepSeekPdf).toHaveBeenCalledTimes(2);
     expect(importFromFile).toHaveBeenCalledOnce();
     expect(cachedEntry().savedAttachmentID).toBe(99);
     expect(savedAttachment.getFilePathAsync).toHaveBeenCalledOnce();
-    expect(files.get("/storage/full-translation.html")).toContain("译文");
+    expect(files.get("/storage/full-translation.html")).toContain("DeepSeek 译文");
   });
 
-  it("reopens a cached result without OCR, translation, or another save", async () => {
-    await runReaderOcr(reader, doc, true);
+  it("reopens a cached result without another request or save", async () => {
+    await runReaderFullText(reader, doc, true);
     const writes = putContents.mock.calls.length;
 
-    await runReaderOcr(reader, doc);
+    await runReaderFullText(reader, doc);
 
-    expect(mocks.runOcr).toHaveBeenCalledOnce();
-    expect(mocks.translateBlocks).toHaveBeenCalledOnce();
+    expect(mocks.uploadDeepSeekPdf).toHaveBeenCalledOnce();
+    expect(mocks.translateDeepSeekDocument).toHaveBeenCalledOnce();
     expect(importFromFile).toHaveBeenCalledOnce();
     expect(putContents).toHaveBeenCalledTimes(writes);
     expect(mocks.showOcrResult).toHaveBeenCalledTimes(2);
   });
 
-  it("retries only failed blocks and saves over the same attachment", async () => {
-    await runReaderOcr(reader, doc, true);
-    const entry = cachedEntry();
-    entry.blocks[0].sourceText = "Source text";
-    entry.blocks[0].text = "[翻译失败]";
-    entry.blocks[0].error = "network";
-    const writes = putContents.mock.calls.length;
-
-    await expect(retryFailedBlocks(reader, doc)).resolves.toBe(0);
-
-    expect(mocks.translateFailedBlocks).toHaveBeenCalledOnce();
-    expect(mocks.translateFailedBlocks).toHaveBeenCalledWith(entry.blocks);
-    expect(mocks.runOcr).toHaveBeenCalledOnce();
-    expect(entry.savedAttachmentID).toBe(99);
-    expect(importFromFile).toHaveBeenCalledOnce();
-    expect(putContents.mock.calls.length).toBeGreaterThan(writes);
-    expect(putContents.mock.calls.at(-1)?.[0]).toBe(
-      "/storage/full-translation.html",
+  it("restores a saved DeepSeek attachment without uploading again", async () => {
+    const restored = {
+      id: 100,
+      attachmentContentType: "text/html",
+      getFilePathAsync: vi.fn(async () => "/storage/deepseek.html"),
+      getNote: vi.fn(
+        () => "<!-- better-zotero:ocr source=PDFKEY engine=deepseek version=2 -->",
+      ),
+      getField: vi.fn(() => "DeepSeek 全文翻译 — old.pdf"),
+      setNote: vi.fn(),
+      setField: vi.fn(),
+      saveTx: vi.fn(async () => undefined),
+    } as unknown as Zotero.Item;
+    vi.mocked(Zotero.Items.getTopLevel([])[0].getAttachments).mockReturnValue([100]);
+    vi.mocked(Zotero.Items.get).mockImplementation((id: unknown) => {
+      if (id === 100) return restored;
+      if (id === 10) return attachment;
+      return savedAttachment;
+    });
+    vi.mocked(Zotero.File.getContentsAsync).mockResolvedValue(
+      "<!doctype html><html><body><h1>DeepSeek 全文翻译 — old.pdf</h1><p>已保存译文</p></body></html>",
     );
-    expect(files.get("/storage/full-translation.html")).toContain("重试译文");
+
+    await runReaderFullText(reader, doc);
+
+    expect(mocks.uploadDeepSeekPdf).not.toHaveBeenCalled();
+    expect(mocks.translateDeepSeekDocument).not.toHaveBeenCalled();
+    expect(importFromFile).not.toHaveBeenCalled();
+    expect(mocks.showOcrResult).toHaveBeenCalledWith(
+      reader,
+      doc,
+      expect.stringContaining("已保存译文"),
+    );
+    expect(restored.setField).toHaveBeenCalledWith("title", "全文翻译 — paper.pdf");
+    expect(files.get("/storage/deepseek.html")).toContain("全文翻译 — paper.pdf");
   });
 
-  it("rejects non-PDF readers before making an OCR request", async () => {
-    Object.defineProperty(attachment, "attachmentContentType", {
-      value: "text/plain",
+  it("does not restore an old PaddleOCR attachment", async () => {
+    const paddleAttachment = {
+      id: 100,
+      attachmentContentType: "text/html",
+      getNote: vi.fn(
+        () => "<!-- better-zotero:ocr source=PDFKEY engine=paddle version=2 -->",
+      ),
+    } as unknown as Zotero.Item;
+    vi.mocked(Zotero.Items.getTopLevel([])[0].getAttachments).mockReturnValue([100]);
+    vi.mocked(Zotero.Items.get).mockImplementation((id: unknown) => {
+      if (id === 100) return paddleAttachment;
+      if (id === 10) return attachment;
+      return savedAttachment;
     });
 
-    await runReaderOcr(reader, doc, true);
+    await runReaderFullText(reader, doc);
+
+    expect(mocks.uploadDeepSeekPdf).toHaveBeenCalledOnce();
+    expect(importFromFile).toHaveBeenCalledOnce();
+  });
+
+  it("aborts the active run without saving a partial attachment", async () => {
+    const pending = Promise.withResolvers<string>();
+    mocks.uploadDeepSeekPdf.mockImplementation((_attachment, signal: AbortSignal) => {
+      signal.addEventListener("abort", () => {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        pending.reject(error);
+      });
+      return pending.promise;
+    });
+
+    const running = runReaderFullText(reader, doc, true);
+    abortAllOcrRuns();
+    await running;
 
     expect(mocks.showOcrError).toHaveBeenCalledWith(
       reader,
       doc,
-      "当前阅读器不是 PDF",
+      "已中止，未保存新结果",
+      true,
     );
-    expect(mocks.runOcr).not.toHaveBeenCalled();
     expect(importFromFile).not.toHaveBeenCalled();
   });
 
-  it("still completes and saves when split-screen DOM is unavailable", async () => {
-    mocks.openOcrPane.mockReturnValue(null);
+  it("rejects non-PDF readers before making a request", async () => {
+    attachment.attachmentContentType = "text/plain";
 
-    await expect(runReaderOcr(reader, doc, true)).resolves.toBeUndefined();
+    await runReaderFullText(reader, doc, true);
 
-    expect(mocks.runOcr).toHaveBeenCalledOnce();
-    expect(mocks.translateBlocks).toHaveBeenCalledOnce();
-    expect(importFromFile).toHaveBeenCalledOnce();
-    expect(cachedEntry().html).toContain("译文");
+    expect(mocks.showOcrError).toHaveBeenCalledWith(reader, doc, "当前阅读器不是 PDF");
+    expect(mocks.uploadDeepSeekPdf).not.toHaveBeenCalled();
   });
 });

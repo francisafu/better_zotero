@@ -82,7 +82,8 @@ function resultForData(data: JournalData): 1 | 0 {
 async function loadDiskCache(): Promise<JournalDiskCache> {
   diskCachePromise ??= (async () => {
     try {
-      const text = await IOUtils.readUTF8(dataFile("journals.json"));
+      const text = await Zotero.File.getContentsAsync(dataFile("journals.json"));
+      if (typeof text !== "string") throw new Error("期刊缓存不是文本文件");
       const parsed: unknown = JSON.parse(text);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         return parsed as JournalDiskCache;
@@ -101,9 +102,7 @@ async function saveJournal(title: string, data: JournalData): Promise<void> {
   saveQueue = saveQueue.catch(() => {}).then(async () => {
     await ensureDir();
     const path = dataFile("journals.json");
-    await IOUtils.writeUTF8(path, JSON.stringify(cache), {
-      tmpPath: `${path}.tmp`,
-    });
+    await Zotero.File.putContentsAsync(path, JSON.stringify(cache));
   });
   try {
     await saveQueue;

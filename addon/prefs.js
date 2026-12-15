@@ -16,4 +16,3 @@ pref("__prefsPrefix__.style.journal.map", "/^SCI$/=, /^SCIIF$/=, /^EI检索$/=EI
 pref("__prefsPrefix__.style.journal.sortBy", "sci, -sciif");
 pref("__prefsPrefix__.style.collections.countMode", "2");
 pref("__prefsPrefix__.glossary.enabled", false);
-pref("__prefsPrefix__.ocr.token", "");

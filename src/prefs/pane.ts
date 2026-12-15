@@ -1,15 +1,10 @@
-import type { GlossaryEntry } from "../glossary/terms";
-import { loadGlossary, saveGlossary } from "../glossary/store";
 import { getStats, resetStats, subscribeStats } from "../stats";
 import { refreshJournals } from "../style/journals";
 import { parseMap } from "../style/journals";
 import { validateTemplate } from "../translate/prompt";
 import { getPref, setPref, type PrefValue } from "../utils/prefs";
-import { renderStatsTable } from "./stats-view";
-
-const GLOSSARY_SAVE_DELAY = 500;
-const SAVED_STATUS = "已保存到 Zotero 笔记，随 Zotero 同步";
-type GlossarySaveTimer = number | NodeJS.Timeout;
+import { renderStatsSummary } from "./stats-view";
+import { onGlossaryLoad, onGlossaryUnload } from "../glossary/dialog";
 
 type PreferenceControl =
   | HTMLInputElement
@@ -17,8 +12,6 @@ type PreferenceControl =
   | HTMLSelectElement;
 
 export interface PreferencePaneDependencies {
-  loadGlossary: typeof loadGlossary;
-  saveGlossary: typeof saveGlossary;
   refreshJournals: typeof refreshJournals;
   getSelectedItems: () => Zotero.Item[];
 }
@@ -29,8 +22,6 @@ export interface PreferencePaneBinding {
 }
 
 const defaultDependencies: PreferencePaneDependencies = {
-  loadGlossary,
-  saveGlossary,
   refreshJournals,
   getSelectedItems: () =>
     Zotero.getActiveZoteroPane()?.getSortedItems() ?? [],
@@ -100,7 +91,7 @@ export function bindPreferencePane(
   }
 
   const statsContainer = required<HTMLElement>(root, "bz-stats-table");
-  const renderStats = (): void => renderStatsTable(statsContainer, getStats());
+  const renderStats = (): void => renderStatsSummary(statsContainer, getStats());
   const unsubscribeStats = subscribeStats(renderStats);
   cleanups.push(unsubscribeStats);
   renderStats();
@@ -136,124 +127,22 @@ export function bindPreferencePane(
     })();
   });
 
-  const glossaryRows = required<HTMLTableSectionElement>(
-    root,
-    "bz-glossary-rows",
-  );
-  const addTermButton = required<HTMLButtonElement>(root, "bz-glossary-add");
-  const glossaryCount = required<HTMLElement>(root, "bz-glossary-count");
-  const glossaryStatus = required<HTMLElement>(root, "bz-glossary-status");
-  const doc = root.ownerDocument;
-  let entries: GlossaryEntry[] = [];
-  let saveTimer: GlossarySaveTimer | undefined;
-  let revision = 0;
-
-  function updateCount(): void {
-    glossaryCount.textContent = `当前条数：${entries.length}`;
-  }
-
-  function snapshot(): GlossaryEntry[] {
-    return entries.map((entry) => ({ ...entry }));
-  }
-
-  async function persist(
-    saveRevision: number,
-    values: GlossaryEntry[],
-  ): Promise<void> {
-    if (!disposed) glossaryStatus.textContent = "正在保存…";
-    try {
-      await deps.saveGlossary(values);
-      if (!disposed && saveRevision === revision) {
-        glossaryStatus.textContent = SAVED_STATUS;
-      }
-    } catch (error) {
-      if (!disposed && saveRevision === revision) {
-        glossaryStatus.textContent = `保存失败：${errorMessage(error)}`;
-      }
-    }
-  }
-
-  function scheduleSave(): void {
-    revision += 1;
-    if (saveTimer !== undefined) clearTimeout(saveTimer);
-    glossaryStatus.textContent = "等待保存…";
-    const saveRevision = revision;
-    const values = snapshot();
-    saveTimer = setTimeout(() => {
-      saveTimer = undefined;
-      void persist(saveRevision, values);
-    }, GLOSSARY_SAVE_DELAY);
-  }
-
-  function renderGlossary(): void {
-    glossaryRows.textContent = "";
-    entries.forEach((entry, index) => {
-      const tr = doc.createElement("tr");
-      for (const field of ["source", "target"] as const) {
-        const td = doc.createElement("td");
-        const input = doc.createElement("input");
-        input.type = "text";
-        input.value = entry[field];
-        input.setAttribute(
-          "aria-label",
-          field === "source" ? `第 ${index + 1} 条原文` : `第 ${index + 1} 条译文`,
-        );
-        input.addEventListener("input", () => {
-          entries[index][field] = input.value;
-          scheduleSave();
-        });
-        td.appendChild(input);
-        tr.appendChild(td);
-      }
-      const action = doc.createElement("td");
-      const remove = doc.createElement("button");
-      remove.type = "button";
-      remove.textContent = "删除";
-      remove.setAttribute("aria-label", `删除第 ${index + 1} 条术语`);
-      remove.addEventListener("click", () => {
-        entries.splice(index, 1);
-        renderGlossary();
-        updateCount();
-        scheduleSave();
-      });
-      action.appendChild(remove);
-      tr.appendChild(action);
-      glossaryRows.appendChild(tr);
-    });
-    updateCount();
-  }
-
-  on(addTermButton, "click", () => {
-    entries.push({ source: "", target: "" });
-    renderGlossary();
-    scheduleSave();
+  const glossaryButton = required<HTMLButtonElement>(root, "bz-glossary-settings");
+  on(glossaryButton, "click", () => {
+    root.ownerDocument.defaultView?.openDialog(
+      "chrome://betterzotero/content/glossary.xhtml",
+      "betterzotero-glossary",
+      "chrome,dialog,centerscreen,resizable=yes,width=780,height=580",
+      { onLoad: onGlossaryLoad, onUnload: onGlossaryUnload },
+    );
   });
 
-  addTermButton.disabled = true;
-  glossaryStatus.textContent = "正在加载…";
-  const ready = (async () => {
-    try {
-      const loaded = await deps.loadGlossary();
-      if (disposed) return;
-      entries = loaded.map((entry) => ({ ...entry }));
-      renderGlossary();
-      glossaryStatus.textContent = SAVED_STATUS;
-    } catch (error) {
-      if (!disposed) glossaryStatus.textContent = `加载失败：${errorMessage(error)}`;
-    } finally {
-      if (!disposed) addTermButton.disabled = false;
-    }
-  })();
+  const ready = Promise.resolve();
 
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
     for (const dispose of cleanups.splice(0)) dispose();
-    if (saveTimer !== undefined) {
-      clearTimeout(saveTimer);
-      saveTimer = undefined;
-      void deps.saveGlossary(snapshot()).catch(() => undefined);
-    }
   };
 
   return { ready, cleanup };
