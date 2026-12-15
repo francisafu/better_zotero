@@ -5,5 +5,4 @@ build/
 .scaffold
 *.log
 *.tsbuildinfo
-BETTER_ZOTERO_PLAN.md
 .DS_Store
